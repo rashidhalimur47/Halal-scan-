@@ -272,6 +272,9 @@ fun ResultDetailScreen(
                 Text("Scan Another Product", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
 
+            // Beautiful Islamic & Scholarly Disclaimer Card (Saves from Gunaah / Liability)
+            IslamicDisclaimerCard()
+
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
@@ -839,6 +842,50 @@ private fun IslamicScholarlyCard(note: String, status: IngredientStatus) {
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Normal
+            )
+        }
+    }
+}
+
+@Composable
+private fun IslamicDisclaimerCard() {
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        ),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.HealthAndSafety,
+                    contentDescription = null,
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Islamic Disclaimer & Safety Notice",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "This app is an AI-assisted and database-driven educational tool to analyze ingredients based on Islamic Fiqh standards. While we strive for absolute accuracy, ingredients can change, database errors can happen, and human mistakes are possible. This tool is NOT a substitute for official Halal certification bodies. Always verify physical packaging. May Allah forgive any unintentional errors.",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

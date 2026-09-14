@@ -84,6 +84,10 @@ class ScanViewModel(
         _userProfile.value = profile
     }
 
+    fun changeFiqhSchool(school: String) {
+        _userProfile.value = _userProfile.value.copy(fiqhSchool = school)
+    }
+
     fun onBarcodeScanned(barcode: String) {
         val now = System.currentTimeMillis()
         if (barcode == lastScannedBarcode && (now - lastBarcodeScanTime) < 2000) {
@@ -220,14 +224,20 @@ class ScanViewModel(
         if (text.isBlank() || text.length < 5) return
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Analyzing ingredient text (${_selectedCategory.value.title})...")
-            val productResult = repository.analyzeOcrIngredients(
-                ocrText = text,
-                userProfile = _userProfile.value,
-                category = _selectedCategory.value,
-                scanMode = "OCR"
-            )
-            _lastAnalyzedResult.value = productResult
-            _uiState.value = ScanUiState.Success(productResult)
+            try {
+                val productResult = repository.analyzeOcrIngredients(
+                    ocrText = text,
+                    userProfile = _userProfile.value,
+                    category = _selectedCategory.value,
+                    scanMode = "OCR"
+                )
+                _lastAnalyzedResult.value = productResult
+                _uiState.value = ScanUiState.Success(productResult)
+            } catch (e: Exception) {
+                _uiState.value = ScanUiState.Error(
+                    message = e.localizedMessage ?: "An active internet connection is required for accurate AI analysis. Please enable your internet connection."
+                )
+            }
         }
     }
 
@@ -235,20 +245,26 @@ class ScanViewModel(
         if (ingredientsText.isBlank()) return
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Analyzing ingredients (${_selectedCategory.value.title})...")
-            val productResult = repository.analyzeOcrIngredients(
-                ocrText = ingredientsText,
-                userProfile = _userProfile.value,
-                category = _selectedCategory.value,
-                scanMode = "MANUAL"
-            )
-            _lastAnalyzedResult.value = productResult
-            _uiState.value = ScanUiState.Success(productResult)
+            try {
+                val productResult = repository.analyzeOcrIngredients(
+                    ocrText = ingredientsText,
+                    userProfile = _userProfile.value,
+                    category = _selectedCategory.value,
+                    scanMode = "MANUAL"
+                )
+                _lastAnalyzedResult.value = productResult
+                _uiState.value = ScanUiState.Success(productResult)
+            } catch (e: Exception) {
+                _uiState.value = ScanUiState.Error(
+                    message = e.localizedMessage ?: "An active internet connection is required for accurate AI analysis. Please enable your internet connection."
+                )
+            }
         }
     }
 
     fun analyzeGalleryImage(context: Context, uri: Uri) {
         viewModelScope.launch {
-            _uiState.value = ScanUiState.Loading("Scanning photo from gallery...")
+            _uiState.value = ScanUiState.Loading("Scanning photo for barcode...")
             try {
                 val inputImage = InputImage.fromFilePath(context, uri)
                 val barcodeScanner = BarcodeScanning.getClient()
@@ -258,11 +274,11 @@ class ScanViewModel(
                         if (!barcodeValue.isNullOrBlank()) {
                             analyzeBarcode(barcodeValue)
                         } else {
-                            extractTextFromImage(inputImage)
+                            _uiState.value = ScanUiState.Error("No barcode found in this photo. Please upload a clear photo containing a product barcode.")
                         }
                     }
-                    .addOnFailureListener {
-                        extractTextFromImage(inputImage)
+                    .addOnFailureListener { e ->
+                        _uiState.value = ScanUiState.Error("Failed to scan barcode: ${e.localizedMessage}")
                     }
             } catch (e: Exception) {
                 _uiState.value = ScanUiState.Error("Unable to open selected image: ${e.localizedMessage}")
@@ -270,30 +286,28 @@ class ScanViewModel(
         }
     }
 
-    private fun extractTextFromImage(inputImage: InputImage) {
-        val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        textRecognizer.process(inputImage)
-            .addOnSuccessListener { visionText ->
-                val extracted = visionText.text
-                if (extracted.isNotBlank() && extracted.length >= 4) {
-                    viewModelScope.launch {
-                        _uiState.value = ScanUiState.Loading("Analyzing ingredient text from photo...")
-                        val productResult = repository.analyzeOcrIngredients(
-                            ocrText = extracted,
-                            userProfile = _userProfile.value,
-                            category = _selectedCategory.value,
-                            scanMode = "GALLERY"
-                        )
-                        _lastAnalyzedResult.value = productResult
-                        _uiState.value = ScanUiState.Success(productResult)
+    fun analyzeImageForIngredients(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _uiState.value = ScanUiState.Loading("AI is scanning photo and extracting ingredients...")
+            try {
+                val inputImage = InputImage.fromFilePath(context, uri)
+                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                recognizer.process(inputImage)
+                    .addOnSuccessListener { visionText ->
+                        val text = visionText.text
+                        if (!text.isNullOrBlank() && text.length >= 5) {
+                            onOcrTextCaptured(text)
+                        } else {
+                            _uiState.value = ScanUiState.Error("No ingredients text found in this photo. Please take or upload a clearer, well-lit photo of the ingredients list.")
+                        }
                     }
-                } else {
-                    _uiState.value = ScanUiState.Error("No barcode or readable ingredient text found in this photo. Please try a clearer picture.")
-                }
+                    .addOnFailureListener { e ->
+                        _uiState.value = ScanUiState.Error("AI text extraction failed: ${e.localizedMessage}")
+                    }
+            } catch (e: Exception) {
+                _uiState.value = ScanUiState.Error("Unable to open selected image: ${e.localizedMessage}")
             }
-            .addOnFailureListener { error ->
-                _uiState.value = ScanUiState.Error("Failed to extract text from photo: ${error.localizedMessage}")
-            }
+        }
     }
 
     fun resetState() {

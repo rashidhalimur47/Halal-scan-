@@ -15,7 +15,8 @@ data class UserProfile(
     val vibrationOnScan: Boolean = true,
     val soundOnScan: Boolean = true,
     val offlinePriority: Boolean = false,
-    val highContrastVerdict: Boolean = false
+    val highContrastVerdict: Boolean = false,
+    val fiqhSchool: String = "Hanafi"
 ) {
     fun getActiveAllergens(): List<String> {
         val list = mutableListOf<String>()

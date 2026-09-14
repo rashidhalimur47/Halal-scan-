@@ -19,7 +19,7 @@ import com.example.ui.viewmodel.ScanViewModel
 class MainActivity : ComponentActivity() {
 
     private val database by lazy { HalalDatabase.getInstance(applicationContext) }
-    private val repository by lazy { HalalRepository(database) }
+    private val repository by lazy { HalalRepository(applicationContext, database) }
 
     private val scanViewModel: ScanViewModel by viewModels {
         ScanViewModel.Factory(repository)

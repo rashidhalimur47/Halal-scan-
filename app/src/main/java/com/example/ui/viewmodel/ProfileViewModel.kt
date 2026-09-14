@@ -50,6 +50,10 @@ class ProfileViewModel : ViewModel() {
         it.copy(highContrastVerdict = enabled)
     }
 
+    fun changeFiqhSchool(school: String) = _userProfile.update {
+        it.copy(fiqhSchool = school)
+    }
+
     fun enableAllCommonAllergens() = _userProfile.update {
         it.copy(
             avoidPeanuts = true,

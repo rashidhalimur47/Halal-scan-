@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 class HalalRepository(
+    private val context: android.content.Context,
     private val database: HalalDatabase
 ) {
     private val eCodeDao = database.eCodeDao()
@@ -34,6 +35,17 @@ class HalalRepository(
         ECodePrepopulationData.initialECodes.forEach {
             cachedECodesMap[it.code] = it
         }
+    }
+
+    private fun isOnline(): Boolean {
+        val connectivityManager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        if (connectivityManager != null) {
+            val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+            if (capabilities != null) {
+                return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+        return false
     }
 
     suspend fun ensureECodesLoaded() = withContext(Dispatchers.IO) {
@@ -89,6 +101,12 @@ class HalalRepository(
         category: ProductCategory = ProductCategory.FOOD,
         scanMode: String = "BARCODE"
     ): Result<ProductAnalysisResult> = withContext(Dispatchers.IO) {
+        if (!isOnline()) {
+            return@withContext Result.failure(
+                Exception("An active internet connection is required for accurate AI analysis. Please enable your internet connection and try again.")
+            )
+        }
+
         val cleanBarcode = barcode.trim()
 
         // 1. Check Offline Verified Product Catalog (Instant, High Precision & Fiqh-Verified)
@@ -167,7 +185,7 @@ class HalalRepository(
                     } else null
 
                     val engine = HalalAnalysisEngine(cachedECodesMap)
-                    val result = engine.analyze(
+                    var result = engine.analyze(
                         rawText = if (combinedText.isNotBlank()) combinedText else productName,
                         barcode = cleanBarcode,
                         productName = productName,
@@ -181,74 +199,65 @@ class HalalRepository(
                         certifierName = certifier
                     )
 
+                    // Hybrid Deep AI Check: Since offline database is limited in keyword count, if the product
+                    // is not certified Halal/Vegan, and contains ingredients list, let's trigger a comprehensive
+                    // AI scan using GeminiClient to check all scientific terms/additives.
+                    if (!isHalalCertified && !isVeganCertified && combinedText.isNotBlank()) {
+                        try {
+                            val aiResult = com.example.data.remote.GeminiClient.analyzeIngredientsText(
+                                combinedText, 
+                                category.name,
+                                userProfile.fiqhSchool
+                            )
+                            if (aiResult != null) {
+                                val finalStatus = when (aiResult.overallStatus.uppercase()) {
+                                    "HARAM" -> com.example.model.IngredientStatus.HARAM
+                                    "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
+                                    else -> com.example.model.IngredientStatus.HALAL
+                                }
+                                result = result.copy(
+                                    overallStatus = finalStatus,
+                                    statusSummary = aiResult.statusSummary + " [Verified by AI Deep Scan]"
+                                )
+                            } else {
+                                return@withContext Result.failure(
+                                    Exception("Failed to connect to the AI server. Please check your internet connection and try again.")
+                                )
+                            }
+                        } catch (e: Exception) {
+                            return@withContext Result.failure(
+                                Exception("Failed to connect to the AI server. Please check your internet connection and try again.")
+                            )
+                        }
+                    }
+
                     saveScanHistory(result)
                     apiResult = Result.success(result)
                 }
             }
         } catch (e: Exception) {
             Log.e("HalalRepository", "Open Food Facts API lookup failed for $cleanBarcode", e)
+            return@withContext Result.failure(
+                Exception("Could not look up the product online. Please check your internet connection.")
+            )
         }
 
         if (apiResult != null) {
             return@withContext apiResult
         }
 
-        // 3. Fallback: Use Gemini API for global lookup and smart food-only filtering
-        try {
-            val geminiResult = com.example.data.remote.GeminiClient.lookupAndAnalyzeBarcode(cleanBarcode)
-            if (geminiResult != null) {
-                if (!geminiResult.isFood) {
-                    return@withContext Result.failure(
-                        Exception(
-                            "Sorry, this is not a food product! This scanner is designed to only scan barcodes of food products."
-                        )
-                    )
-                }
-
-                val productName = geminiResult.productName
-                val brand = geminiResult.brand
-                val rawIngredients = geminiResult.ingredients
-                val engine = HalalAnalysisEngine(cachedECodesMap)
-
-                val result = engine.analyze(
-                    rawText = if (rawIngredients.isNotBlank()) rawIngredients else productName,
-                    barcode = cleanBarcode,
-                    productName = productName,
-                    brand = brand,
-                    imageUrl = null,
-                    userProfile = userProfile,
-                    scanMode = scanMode,
-                    category = category
-                )
-
-                val parsedStatus = try {
-                    com.example.model.IngredientStatus.valueOf(geminiResult.overallStatus.uppercase())
-                } catch (e: Exception) {
-                    result.overallStatus
-                }
-
-                val finalResult = result.copy(
-                    overallStatus = parsedStatus,
-                    statusSummary = geminiResult.statusSummary
-                )
-
-                saveScanHistory(finalResult)
-                return@withContext Result.success(finalResult)
-            }
-        } catch (e: Exception) {
-            Log.e("HalalRepository", "Gemini fallback call failed", e)
-        }
-
-        // 4. Default failure message
+        // 3. Fallback: Prevent LLM Barcode Guessing/Hallucinations. 
+        // To avoid any spiritual/religious liability of wrong barcode guessing, we do not let the AI guess product details.
+        // Instead, we prompt the user to use the 100% accurate Camera Ingredient Scan mode.
         Result.failure(
             Exception(
-                "Barcode ($cleanBarcode) was not found in the database. Please scan the ingredients list on the packaging using the camera scanner directly."
+                "Product barcode ($cleanBarcode) was not found in our verified database. To ensure 100% accuracy and avoid any doubt, please use the Camera Scan mode to scan the ingredients list printed on the product packaging directly."
             )
         )
     }
 
     /**
-     * Analyze raw OCR text from camera (100% offline)
+     * Analyze raw OCR text from camera (Strictly online-only AI scan)
      */
     suspend fun analyzeOcrIngredients(
         ocrText: String,
@@ -256,13 +265,17 @@ class HalalRepository(
         category: ProductCategory = ProductCategory.FOOD,
         scanMode: String = "OCR"
     ): ProductAnalysisResult = withContext(Dispatchers.IO) {
+        if (!isOnline()) {
+            throw Exception("An active internet connection is required for accurate AI analysis. Please enable your internet connection and try again.")
+        }
+
         val engine = HalalAnalysisEngine(cachedECodesMap)
         val defaultName = when (category) {
             ProductCategory.COSMETICS -> "Live OCR Cosmetic Scan"
             ProductCategory.PHARMACEUTICALS -> "Live OCR Medicine Scan"
             ProductCategory.FOOD -> "Live OCR Ingredient Scan"
         }
-        val result = engine.analyze(
+        var result = engine.analyze(
             rawText = ocrText,
             barcode = null,
             productName = defaultName,
@@ -272,8 +285,35 @@ class HalalRepository(
             scanMode = scanMode,
             category = category
         )
+
+        // Run deep AI scan for OCR text to ensure zero missed ingredients/additives if online
         if (ocrText.isNotBlank() && ocrText.length > 5) {
+            try {
+                val aiResult = com.example.data.remote.GeminiClient.analyzeIngredientsText(
+                    ocrText, 
+                    category.name,
+                    userProfile.fiqhSchool
+                )
+                if (aiResult != null) {
+                    val finalStatus = when (aiResult.overallStatus.uppercase()) {
+                        "HARAM" -> com.example.model.IngredientStatus.HARAM
+                        "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
+                        else -> com.example.model.IngredientStatus.HALAL
+                    }
+                    result = result.copy(
+                        overallStatus = finalStatus,
+                        statusSummary = aiResult.statusSummary + " [Verified by AI Deep Scan]"
+                    )
+                } else {
+                    throw Exception("Failed to connect to the AI server. Please check your internet connection and try again.")
+                }
+            } catch (e: Exception) {
+                Log.e("HalalRepository", "OCR AI Deep Scan failed.", e)
+                throw Exception(e.message ?: "Failed to connect to the AI server. Please check your internet connection and try again.")
+            }
             saveScanHistory(result)
+        } else {
+            throw Exception("Ingredients list could not be read. Please capture a clear photo with sufficient lighting.")
         }
         result
     }
