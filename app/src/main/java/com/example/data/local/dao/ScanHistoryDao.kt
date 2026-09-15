@@ -15,6 +15,12 @@ interface ScanHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertScanRecord(record: ScanRecordEntity): Long
 
+    @Query("SELECT * FROM scan_history WHERE barcode = :barcode LIMIT 1")
+    suspend fun getByBarcode(barcode: String): ScanRecordEntity?
+
+    @Query("SELECT * FROM scan_history WHERE rawIngredientsText = :rawText LIMIT 1")
+    suspend fun getByIngredientsText(rawText: String): ScanRecordEntity?
+
     @Query("DELETE FROM scan_history WHERE id = :id")
     suspend fun deleteScanRecord(id: Long)
 

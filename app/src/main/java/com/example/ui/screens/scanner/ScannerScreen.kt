@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dangerous
 import androidx.compose.material.icons.outlined.HelpOutline
@@ -108,12 +109,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.example.model.IngredientStatus
 import com.example.model.ProductAnalysisResult
 import com.example.model.ProductCategory
@@ -145,7 +151,7 @@ fun ScannerScreen(
     val isTorchOn by viewModel.isTorchOn.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
 
-    var showSettingsDialog by remember { mutableStateOf(false) }
+    var showSettingsPage by remember { mutableStateOf(false) }
 
     var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var isLowLightDetected by remember { mutableStateOf(false) }
@@ -339,12 +345,12 @@ fun ScannerScreen(
                         onClick = { showManualInputDialog = true }
                     )
 
-                    // Settings Dialog
+                    // Settings Page
                     GlassActionButton(
                         icon = Icons.Default.Settings,
                         contentDescription = "Settings",
                         testTag = "settings_button",
-                        onClick = { showSettingsDialog = true }
+                        onClick = { showSettingsPage = true }
                     )
                 }
             }
@@ -437,10 +443,8 @@ fun ScannerScreen(
                     modifier = Modifier.padding(horizontal = 32.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    CircularProgressIndicator(
-                        color = Color(0xFF10B981),
-                        modifier = Modifier.size(48.dp),
-                        strokeWidth = 4.dp
+                    ShariahScanlightLoader(
+                        modifier = Modifier.size(100.dp)
                     )
                     Spacer(modifier = Modifier.height(20.dp))
                     Text(
@@ -709,412 +713,430 @@ fun ScannerScreen(
             )
         }
 
-        // --- PREMIER SETTINGS DIALOG ---
-        if (showSettingsDialog) {
-            AlertDialog(
-                onDismissRequest = { showSettingsDialog = false },
-                containerColor = Color(0xFF0F172A),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.border(1.dp, Color(0xFF10B981).copy(alpha = 0.25f), RoundedCornerShape(24.dp)),
-                title = {
+        // --- FULL-PAGE PREFERENCES & SETTINGS ---
+        if (showSettingsPage) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = Color(0xFF0F172A)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                ) {
+                    // Top App Bar
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = null,
-                            tint = Color(0xFF10B981),
-                            modifier = Modifier.size(24.dp)
-                        )
+                        IconButton(
+                            onClick = { showSettingsPage = false },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .background(Color(0xFF1E293B), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowBack,
+                                contentDescription = "Back",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(16.dp))
                         Text(
-                            text = "Preferences / সেটিংস",
+                            text = "Preferences & Settings",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
+                            fontSize = 20.sp,
                             color = Color.White
                         )
                     }
-                },
-                text = {
+
+                    // Settings Content
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        // Fiqh School Selection
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "মাজহাব নির্বাচন (Fiqh School)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF94A3B8)
-                            )
-                            val schools = listOf(
-                                "Hanafi" to "Hanafi",
-                                "Shafi'i" to "Shafi'i",
-                                "Maliki" to "Maliki",
-                                "Hanbali" to "Hanbali"
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                schools.forEach { (schoolKey, schoolLabel) ->
-                                    val isSelected = userProfile.fiqhSchool == schoolKey
+                        // Fiqh School Selection Card
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.Default.Tune, null, tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
+                                    Text(
+                                        text = "Select Fiqh School (Madhab)",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                                Text(
+                                    text = "Adjusts Halal/Haram evaluation based on your chosen Islamic school of jurisprudence.",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF94A3B8)
+                                )
+                                val schools = listOf(
+                                    "Hanafi" to "Hanafi",
+                                    "Shafi'i" to "Shafi'i",
+                                    "Maliki" to "Maliki",
+                                    "Hanbali" to "Hanbali"
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    schools.forEach { (schoolKey, schoolLabel) ->
+                                        val isSelected = userProfile.fiqhSchool == schoolKey
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(
+                                                    if (isSelected) Color(0xFF10B981).copy(alpha = 0.15f)
+                                                    else Color(0xFF0F172A)
+                                                )
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = if (isSelected) Color(0xFF10B981) else Color(0xFF334155),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable {
+                                                    viewModel.changeFiqhSchool(schoolKey)
+                                                }
+                                                .padding(vertical = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = schoolLabel,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) Color(0xFF10B981) else Color(0xFF94A3B8),
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Preferences Switch Card
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                // Sound on Scan
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Auditory Scan Beep",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Plays a subtle tone upon successful scan",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                    Switch(
+                                        checked = userProfile.soundOnScan,
+                                        onCheckedChange = { value ->
+                                            viewModel.updateUserProfile(userProfile.copy(soundOnScan = value))
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = Color(0xFF10B981)
+                                        )
+                                    )
+                                }
+
+                                // Divider
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(Color(0xFF334155).copy(alpha = 0.6f))
+                                )
+
+                                // Vibration on Scan
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Haptic Vibration on Scan",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "Vibrates device gently when scan completes",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                    Switch(
+                                        checked = userProfile.vibrationOnScan,
+                                        onCheckedChange = { value ->
+                                            viewModel.updateUserProfile(userProfile.copy(vibrationOnScan = value))
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = Color(0xFF10B981)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        // Utils & External Links Card
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                // Share App Row
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_SUBJECT, "Halal Scan App")
+                                                val shareText = "Scan and verify food ingredients instantly with the Halal Scan app. Download it now: https://play.google.com/store/apps/details?id=${context.packageName}"
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                            }
+                                            context.startActivity(Intent.createChooser(shareIntent, "Share App via"))
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(
-                                                if (isSelected) Color(0xFF10B981).copy(alpha = 0.15f)
-                                                else Color(0xFF1E293B)
-                                            )
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (isSelected) Color(0xFF10B981) else Color(0xFF334155),
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .clickable {
-                                                viewModel.changeFiqhSchool(schoolKey)
-                                            }
-                                            .padding(vertical = 10.dp),
+                                            .size(36.dp)
+                                            .background(Color(0xFF10B981).copy(alpha = 0.15f), CircleShape),
                                         contentAlignment = Alignment.Center
                                     ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Share,
+                                            contentDescription = null,
+                                            tint = Color(0xFF10B981),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
                                         Text(
-                                            text = schoolLabel,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) Color(0xFF10B981) else Color(0xFF94A3B8),
-                                            textAlign = TextAlign.Center
+                                            text = "Share App",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "Share this app with friends and family",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                }
+
+                                // Divider
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                        .height(1.dp)
+                                        .background(Color(0xFF334155).copy(alpha = 0.6f))
+                                )
+
+                                // Rate App Row
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val rateIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${context.packageName}")).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                                            }
+                                            try {
+                                                context.startActivity(rateIntent)
+                                            } catch (e: Exception) {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}"))
+                                                )
+                                            }
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(Color(0xFFFBBF24).copy(alpha = 0.15f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Star,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFBBF24),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Rate App",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "Give us a 5-star rating on Play Store",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                }
+
+                                // Divider
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                        .height(1.dp)
+                                        .background(Color(0xFF334155).copy(alpha = 0.6f))
+                                )
+
+                                // Contact Support Row
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                                data = Uri.parse("mailto:")
+                                                putExtra(Intent.EXTRA_EMAIL, arrayOf("rashidhalimur47@gmail.com"))
+                                                putExtra(Intent.EXTRA_SUBJECT, "Support: Halal Scan Android App")
+                                            }
+                                            try {
+                                                context.startActivity(Intent.createChooser(emailIntent, "Send Email"))
+                                            } catch (e: Exception) {}
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(Color(0xFF38BDF8).copy(alpha = 0.15f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Email,
+                                            contentDescription = null,
+                                            tint = Color(0xFF38BDF8),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Contact Support",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "rashidhalimur47@gmail.com",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                    }
+                                }
+
+                                // Divider
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp)
+                                        .height(1.dp)
+                                        .background(Color(0xFF334155).copy(alpha = 0.6f))
+                                )
+
+                                // Privacy Policy Row
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val privacyIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://halalscanzafrox.netlify.app/"))
+                                            context.startActivity(privacyIntent)
+                                        }
+                                        .padding(vertical = 12.dp, horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(Color(0xFFD8B4FE).copy(alpha = 0.15f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Info,
+                                            contentDescription = null,
+                                            tint = Color(0xFFD8B4FE),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Privacy Policy",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = "https://halalscanzafrox.netlify.app/",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF94A3B8)
                                         )
                                     }
                                 }
                             }
                         }
 
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color(0xFF334155).copy(alpha = 0.6f))
-                        )
-
-                        // Sound on Scan
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.updateUserProfile(
-                                        userProfile.copy(soundOnScan = !userProfile.soundOnScan)
-                                    )
-                                }
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "স্ক্যান সাউন্ড (Scan Sound)",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "হালাল যাচাই শেষে সফল শব্দ বাজবে",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                            }
-                            Switch(
-                                checked = userProfile.soundOnScan,
-                                onCheckedChange = { value ->
-                                    viewModel.updateUserProfile(userProfile.copy(soundOnScan = value))
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = Color(0xFF10B981)
-                                )
-                            )
-                        }
-
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color(0xFF334155).copy(alpha = 0.6f))
-                        )
-
-                        // Vibration on Scan
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.updateUserProfile(
-                                        userProfile.copy(vibrationOnScan = !userProfile.vibrationOnScan)
-                                    )
-                                }
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "স্ক্যান কম্পন (Scan Vibration)",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "যাচাই সম্পন্ন হলে ফোন ভাইব্রেট করবে",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                            }
-                            Switch(
-                                checked = userProfile.vibrationOnScan,
-                                onCheckedChange = { value ->
-                                    viewModel.updateUserProfile(userProfile.copy(vibrationOnScan = value))
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = Color(0xFF10B981)
-                                )
-                            )
-                        }
-
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color(0xFF334155).copy(alpha = 0.6f))
-                        )
-
-                        // Share App Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Halal Scan App")
-                                        val shareText = "Scan and verify food ingredients instantly with the Halal Scan app. Download it now on Google Play Store: https://play.google.com/store/apps/details?id=${context.packageName}"
-                                        putExtra(Intent.EXTRA_TEXT, shareText)
-                                    }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share App via"))
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(Color(0xFF10B981).copy(alpha = 0.15f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = null,
-                                    tint = Color(0xFF10B981),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Share App",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Share this app with friends and family",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                            }
-                        }
-
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color(0xFF334155).copy(alpha = 0.6f))
-                        )
-
-                        // Rate App Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val rateIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=${context.packageName}")).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                                    }
-                                    try {
-                                        context.startActivity(rateIntent)
-                                    } catch (e: Exception) {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}"))
-                                        )
-                                    }
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(Color(0xFFFBBF24).copy(alpha = 0.15f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Star,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFBBF24),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Rate App",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Give us a 5-star rating on Play Store",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                            }
-                        }
-
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color(0xFF334155).copy(alpha = 0.6f))
-                        )
-
-                        // Contact Support Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
-                                        data = Uri.parse("mailto:")
-                                        putExtra(Intent.EXTRA_EMAIL, arrayOf("rashidhalimur47@gmail.com"))
-                                        putExtra(Intent.EXTRA_SUBJECT, "Support: Halal Scan Android App")
-                                    }
-                                    try {
-                                        context.startActivity(Intent.createChooser(emailIntent, "Send Email"))
-                                    } catch (e: Exception) {
-                                        // Fallback
-                                    }
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(Color(0xFF38BDF8).copy(alpha = 0.15f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Email,
-                                    contentDescription = null,
-                                    tint = Color(0xFF38BDF8),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Contact Support",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "rashidhalimur47@gmail.com",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                            }
-                        }
-
-                        // Divider
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(Color(0xFF334155).copy(alpha = 0.6f))
-                        )
-
-                        // Privacy Policy Row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val privacyIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://halalscanzafrox.netlify.app/"))
-                                    context.startActivity(privacyIntent)
-                                }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .background(Color(0xFFA78BFA).copy(alpha = 0.15f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Info,
-                                    contentDescription = null,
-                                    tint = Color(0xFFA78BFA),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "Privacy Policy",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "https://halalscanzafrox.netlify.app/",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { showSettingsDialog = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Save & Close", fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(24.dp))
                     }
                 }
-            )
+            }
         }
     }
 }
@@ -1638,6 +1660,133 @@ private fun CameraPermissionRequestView(
             }
 
             Spacer(modifier = Modifier.height(30.dp))
+        }
+    }
+}
+
+@Composable
+fun ShariahScanlightLoader(modifier: Modifier = Modifier) {
+    val infiniteTransition = rememberInfiniteTransition(label = "shariah_loader")
+    
+    val rotationAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "rotation"
+    )
+    
+    val scanlineOffset by infiniteTransition.animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = LinearOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "scanline"
+    )
+    
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    Box(
+        modifier = modifier.size(120.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(70.dp)
+                .graphicsLayer {
+                    scaleX = pulseScale
+                    scaleY = pulseScale
+                    alpha = 0.15f + (pulseScale - 0.85f) * 0.3f
+                }
+                .background(Color(0xFF10B981), shape = CircleShape)
+        )
+
+        Canvas(
+            modifier = Modifier
+                .size(64.dp)
+                .graphicsLayer {
+                    rotationZ = rotationAngle
+                }
+        ) {
+            val sizePx = size.minDimension
+            val rectSize = sizePx * 0.707f
+            val center = Offset(size.width / 2, size.height / 2)
+            
+            drawContext.canvas.save()
+            drawContext.canvas.translate(center.x, center.y)
+            drawRect(
+                color = Color(0xFF10B981),
+                topLeft = Offset(-rectSize / 2, -rectSize / 2),
+                size = androidx.compose.ui.geometry.Size(rectSize, rectSize),
+                style = Stroke(
+                    width = 3.dp.toPx(),
+                    pathEffect = PathEffect.cornerPathEffect(6.dp.toPx())
+                )
+            )
+            drawContext.canvas.restore()
+
+            drawContext.canvas.save()
+            drawContext.canvas.translate(center.x, center.y)
+            drawContext.canvas.rotate(45f)
+            drawRect(
+                color = Color(0xFF10B981),
+                topLeft = Offset(-rectSize / 2, -rectSize / 2),
+                size = androidx.compose.ui.geometry.Size(rectSize, rectSize),
+                style = Stroke(
+                    width = 3.dp.toPx(),
+                    pathEffect = PathEffect.cornerPathEffect(6.dp.toPx())
+                )
+            )
+            drawContext.canvas.restore()
+            
+            drawCircle(
+                color = Color(0xFF10B981).copy(alpha = 0.4f),
+                radius = 8.dp.toPx()
+            )
+        }
+
+        Canvas(modifier = Modifier.size(90.dp)) {
+            val width = size.width
+            val height = size.height
+            val y = center.y + (scanlineOffset * (height / 2))
+            
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFF10B981).copy(alpha = 0f),
+                        Color(0xFF10B981),
+                        Color(0xFF34D399),
+                        Color(0xFF10B981),
+                        Color(0xFF10B981).copy(alpha = 0f)
+                    )
+                ),
+                start = Offset(0f, y),
+                end = Offset(width, y),
+                strokeWidth = 2.dp.toPx()
+            )
+            
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF10B981).copy(alpha = 0.15f),
+                        Color(0xFF10B981).copy(alpha = 0f)
+                    )
+                ),
+                topLeft = Offset(0f, if (scanlineOffset > 0) y - 12.dp.toPx() else y),
+                size = androidx.compose.ui.geometry.Size(width, 12.dp.toPx())
+            )
         }
     }
 }

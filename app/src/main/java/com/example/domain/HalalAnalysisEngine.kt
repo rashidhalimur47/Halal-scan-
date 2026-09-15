@@ -268,14 +268,14 @@ class HalalAnalysisEngine(
     )
 
     private val allergenPatterns = mapOf(
-        "Peanuts" to listOf("peanut", "arachis oil", "groundnut", "peanut butter", "peanut flour"),
+        "Peanuts" to listOf("peanut", "peanuts", "arachis oil", "groundnut", "peanut butter", "peanut flour"),
         "Gluten / Wheat" to listOf("wheat", "gluten", "barley", "rye", "spelt", "semolina", "durum", "malt", "wheat flour", "farina"),
         "Dairy / Milk / Lactose" to listOf("milk", "dairy", "butter", "cheese", "cream", "lactose", "casein", "whey", "buttermilk", "ghee", "milk solids", "milk powder"),
-        "Soy / Soya" to listOf("soy", "soya", "soybean", "tofu", "edamame", "soy lecithin", "soy protein", "tamari"),
-        "Eggs / Albumin" to listOf("egg", "egg yolk", "egg white", "albumin", "ovalbumin", "lysozyme", "mayonnaise"),
+        "Soy / Soya" to listOf("soy", "soya", "soybeans", "soybean", "tofu", "edamame", "soy lecithin", "soy protein", "tamari"),
+        "Eggs / Albumin" to listOf("egg", "eggs", "egg yolk", "egg white", "albumin", "ovalbumin", "lysozyme", "mayonnaise"),
         "Fish" to listOf("fish", "cod", "salmon", "tuna", "anchovy", "gelatin (fish)", "isinglass"),
-        "Shellfish / Crustaceans" to listOf("shrimp", "prawn", "crab", "lobster", "crawfish", "clam", "mussel", "oyster", "scallop"),
-        "Tree Nuts" to listOf("almond", "walnut", "cashew", "pistachio", "pecan", "hazelnut", "macadamia", "brazil nut", "chestnut")
+        "Shellfish / Crustaceans" to listOf("shrimp", "shrimps", "prawn", "prawns", "crab", "crabs", "lobster", "crawfish", "clam", "clams", "mussel", "mussels", "oyster", "oysters", "scallop"),
+        "Tree Nuts" to listOf("almond", "almonds", "walnut", "walnuts", "cashew", "cashews", "pistachio", "pistachios", "pecan", "pecans", "hazelnut", "hazelnuts", "macadamia", "brazil nut", "chestnut")
     )
 
     /**

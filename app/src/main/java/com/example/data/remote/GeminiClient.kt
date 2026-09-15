@@ -35,7 +35,8 @@ data class GeminiPart(
 @JsonClass(generateAdapter = true)
 data class GeminiGenerationConfig(
     @Json(name = "responseMimeType") val responseMimeType: String? = null,
-    @Json(name = "temperature") val temperature: Double? = null
+    @Json(name = "temperature") val temperature: Double? = null,
+    @Json(name = "maxOutputTokens") val maxOutputTokens: Int? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -93,39 +94,22 @@ object GeminiClient {
         }
 
         val prompt = """
-            You are a global food database and Shariah Halal food analysis expert.
-            The user is following the **$fiqhSchool** Fiqh/Mazhab school of thought. 
-            Search your knowledge base and find the product details with barcode: $barcode.
-            Evaluate all ingredients and additives according to the authentic rulings of the **$fiqhSchool** school of Islamic jurisprudence.
-
-            CRITICAL JURISPRUDENTIAL DIFFERENCES TO APPLY BASED ON SELECTED SCHOOL:
-            - **Hanafi**: Seafood other than fish (such as prawns, crabs, lobsters, oysters, octopus, squid, clams, shrimp, etc.) is considered MASHBUH/HARAM (non-halal). Cochineal/Carmine (E120) coloring is strictly HARAM. Animal enzymes/gelatin without certified Halal slaughter are strictly HARAM.
-            - **Shafi'i**: All sea creatures (including prawns, crabs, lobsters, squid, octopus, etc.) are strictly HALAL. Cochineal/Carmine (E120) is generally HARAM/MASHBUH depending on the exact source.
-            - **Maliki**: Almost all sea creatures are strictly HALAL. Carmine (E120) is generally considered HALAL or tolerated.
-            - **Hanbali**: Almost all sea creatures are strictly HALAL.
+            Product barcode: $barcode. Fiqh: $fiqhSchool.
+            Find product details, ingredients, additives and evaluate overall Halal status under $fiqhSchool rulings:
+            - Hanafi: Seafood except fish (prawns, crabs, lobsters, oysters, octopus, squid, clams, etc.) and E120 (Carmine) are HARAM. Animal enzymes/gelatin without certified Halal slaughter are HARAM.
+            - Shafi'i: All sea creatures are HALAL. E120 is HARAM/MASHBUH depending on source.
+            - Maliki/Hanbali: Sea creatures and E120 are generally HALAL.
             
-            Current Selected School: **$fiqhSchool** (You MUST judge the overall status and explain the reasoning based specifically on this school).
-
-            You must determine:
-            1. Is this a food product? (True if it is a food, beverage, snack, confection, ingredient used in food, or edible item. False if it is a book, electronics, toy, clothing, non-food item, cosmetic, or medicine).
-            2. What is the product name?
-            3. What is the brand?
-            4. What is the ingredients list?
-            5. What are the food additives (E-numbers / INS-numbers)?
-            6. Based on the ingredients, what is the Halal status (HALAL, HARAM, or MASHBUH) under the rulings of the $fiqhSchool school?
-            7. Explain the reason in English, clearly highlighting how the rulings of the $fiqhSchool school apply to these ingredients.
-
-            Please return a JSON object with the following fields:
+            Return JSON only (strictly keep status_summary under 2 sentences in English, focusing purely on $fiqhSchool ruling):
             {
               "is_food": boolean,
               "product_name": "...",
               "brand": "...",
               "ingredients": "...",
-              "additives": "...",
-              "overall_status": "HALAL" | "HARAM" | "MASHBUH",
-              "status_summary": "Detailed explanation of the ingredients and Halal status in English under the $fiqhSchool school"
+              "additives": "E-numbers found",
+              "overall_status": "HALAL"|"HARAM"|"MASHBUH",
+              "status_summary": "English status explanation under $fiqhSchool."
             }
-            Do not include any other text outside of the JSON object.
         """.trimIndent()
 
         val request = GeminiRequest(
@@ -136,7 +120,8 @@ object GeminiClient {
             ),
             generationConfig = GeminiGenerationConfig(
                 responseMimeType = "application/json",
-                temperature = 0.2
+                temperature = 0.1,
+                maxOutputTokens = 350
             )
         )
 
@@ -165,42 +150,29 @@ object GeminiClient {
         }
 
         val prompt = """
-            You are an expert food scientist and Shariah Halal food specialist.
-            The user is following the **$fiqhSchool** Fiqh/Mazhab school of thought. 
-            Evaluate the following ingredients according to the authentic rulings of the **$fiqhSchool** school of Islamic jurisprudence.
-
-            CRITICAL JURISPRUDENTIAL DIFFERENCES TO APPLY BASED ON SELECTED SCHOOL:
-            - **Hanafi**: Seafood other than fish (such as prawns, crabs, lobsters, oysters, octopus, squid, clams, shrimp, etc.) is considered MASHBUH/HARAM (non-halal). Cochineal/Carmine (E120) coloring is strictly HARAM. Animal enzymes/gelatin without certified Halal slaughter are strictly HARAM.
-            - **Shafi'i**: All sea creatures (including prawns, crabs, lobsters, squid, octopus, etc.) are strictly HALAL. Cochineal/Carmine (E120) is generally HARAM/MASHBUH depending on the exact source.
-            - **Maliki**: Almost all sea creatures are strictly HALAL. Carmine (E120) is generally considered HALAL or tolerated.
-            - **Hanbali**: Almost all sea creatures are strictly HALAL.
-            
-            Current Selected School: **$fiqhSchool** (You MUST judge the overall status and explain the reasoning based specifically on this school).
-
-            Analyze the following ingredients text for a product categorized under $category.
-            Ingredients List:
+            Analyze these ingredients for a $category product under $fiqhSchool Fiqh rulings:
             $ingredientsText
+            
+            Evaluate all additives and ingredients based on $fiqhSchool:
+            - Hanafi: Seafood except fish (prawns, crabs, lobsters, etc.) and E120 (Carmine) are HARAM. Animal enzymes/gelatin without certified Halal slaughter are HARAM.
+            - Shafi'i: All sea creatures are HALAL. E120 is HARAM/MASHBUH depending on source.
+            - Maliki/Hanbali: Sea creatures and E120 are generally HALAL.
+            
+            Status must be:
+            - "HALAL": pure plant/synthetic/certified.
+            - "HARAM": known pork/non-dhabihah animal derivatives/non-fish seafood if Hanafi/alcohol.
+            - "MASHBUH": doubtful emulsifiers E471/E472, enzymes, or gelatin of unknown source.
 
-            Evaluate every single ingredient, emulsifier, additive, and colorant.
-            Identify any possible non-Halal animal derivatives, cross-contamination risks, insect-derived substances (like carmine/cochineal), or alcohol.
-            Determine the Halal status as either:
-            - "HALAL" (if all ingredients are strictly plant-based, synthetic, or verified halal under $fiqhSchool jurisprudence)
-            - "HARAM" (if it contains known haram items under $fiqhSchool jurisprudence like pork, lard, non-dhabihah animal derivatives, non-fish seafood if Hanafi, significant alcohol)
-            - "MASHBUH" (if it contains doubtful ingredients like doubtful emulsifiers E471/E472, enzymes, whey, or gelatin of unknown source under $fiqhSchool jurisprudence)
-
-            Explain the status and reasoning clearly in English. Highlight the specific rulings of the $fiqhSchool school of thought regarding these ingredients. Keep it concise but scientifically and jurisprudentially accurate.
-
-            Please return a JSON object with the following fields:
+            Return JSON only (strictly keep status_summary under 2 sentences in English, focusing purely on $fiqhSchool ruling):
             {
               "is_food": true,
               "product_name": "Analyzed Product",
               "brand": "AI Evaluated",
               "ingredients": "$ingredientsText",
-              "additives": "List of any E-numbers found",
-              "overall_status": "HALAL" | "HARAM" | "MASHBUH",
-              "status_summary": "Detailed explanation of the ingredients and Halal status in English, highlighting the $fiqhSchool ruling used."
+              "additives": "E-numbers found",
+              "overall_status": "HALAL"|"HARAM"|"MASHBUH",
+              "status_summary": "English status explanation under $fiqhSchool."
             }
-            Do not include any other text outside of the JSON object.
         """.trimIndent()
 
         val request = GeminiRequest(
@@ -211,7 +183,8 @@ object GeminiClient {
             ),
             generationConfig = GeminiGenerationConfig(
                 responseMimeType = "application/json",
-                temperature = 0.2
+                temperature = 0.1,
+                maxOutputTokens = 350
             )
         )
 

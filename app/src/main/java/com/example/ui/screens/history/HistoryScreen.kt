@@ -100,12 +100,13 @@ fun HistoryScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color(0xFF0F172A),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 0.dp)
+                    .background(Color(0xFF0F172A))
+                    .padding(top = 16.dp, start = 16.dp, end = 16.dp, bottom = 0.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -113,16 +114,23 @@ fun HistoryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when (selectedTab) {
-                                0 -> Icons.Default.History
-                                else -> Icons.Default.Bookmark
-                            },
-                            contentDescription = "Title",
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0xFF10B981).copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when (selectedTab) {
+                                    0 -> Icons.Default.History
+                                    else -> Icons.Default.Bookmark
+                                },
+                                contentDescription = "Title",
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = when (selectedTab) {
                                 0 -> "Scan History"
@@ -130,7 +138,7 @@ fun HistoryScreen(
                             },
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = Color.White
                         )
                     }
 
@@ -144,24 +152,24 @@ fun HistoryScreen(
                                 Icon(
                                     imageVector = Icons.Default.DeleteSweep,
                                     contentDescription = "Clear History",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = Color(0xFFEF4444)
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Tab Bar
                 TabRow(
                     selectedTabIndex = selectedTab,
-                    containerColor = Color.Transparent,
-                    contentColor = EmeraldPrimary,
+                    containerColor = Color(0xFF0F172A),
+                    contentColor = Color(0xFF10B981),
                     indicator = { tabPositions ->
                         TabRowDefaults.SecondaryIndicator(
                             Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                            color = EmeraldPrimary
+                            color = Color(0xFF10B981)
                         )
                     }
                 ) {
@@ -170,9 +178,19 @@ fun HistoryScreen(
                         onClick = { selectedTab = 0 },
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("History (${scanHistory.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Icon(
+                                    imageVector = Icons.Default.History, 
+                                    contentDescription = null, 
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (selectedTab == 0) Color(0xFF10B981) else Color(0xFF64748B)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "History (${scanHistory.size})", 
+                                    fontWeight = FontWeight.Bold, 
+                                    fontSize = 13.sp,
+                                    color = if (selectedTab == 0) Color(0xFF10B981) else Color(0xFF94A3B8)
+                                )
                             }
                         }
                     )
@@ -181,9 +199,19 @@ fun HistoryScreen(
                         onClick = { selectedTab = 1 },
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp), tint = GoldAccent)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Saved (${savedItems.size})", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Icon(
+                                    imageVector = Icons.Default.Bookmark, 
+                                    contentDescription = null, 
+                                    modifier = Modifier.size(16.dp), 
+                                    tint = if (selectedTab == 1) Color(0xFF10B981) else Color(0xFF64748B)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Saved (${savedItems.size})", 
+                                    fontWeight = FontWeight.Bold, 
+                                    fontSize = 13.sp,
+                                    color = if (selectedTab == 1) Color(0xFF10B981) else Color(0xFF94A3B8)
+                                )
                             }
                         }
                     )
@@ -275,7 +303,11 @@ fun HistoryScreen(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            title = { Text("Clear Scan History?") },
+            containerColor = Color(0xFF1E293B),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFF94A3B8),
+            modifier = Modifier.border(1.dp, Color(0xFF334155), RoundedCornerShape(24.dp)),
+            title = { Text("Clear Scan History?", fontWeight = FontWeight.Bold) },
             text = { Text("This will permanently remove all past scan records from local memory.") },
             confirmButton = {
                 TextButton(
@@ -284,12 +316,12 @@ fun HistoryScreen(
                         showClearHistoryDialog = false
                     }
                 ) {
-                    Text("Clear All", color = MaterialTheme.colorScheme.error)
+                    Text("Clear All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearHistoryDialog = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = Color(0xFF94A3B8))
                 }
             }
         )
@@ -405,10 +437,10 @@ private fun HistoryCard(
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
             .clickable { onClick() }
     ) {
         Row(
@@ -425,7 +457,7 @@ private fun HistoryCard(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFF1F5F9))
+                        .background(Color(0xFF0F172A))
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
@@ -435,7 +467,7 @@ private fun HistoryCard(
                     text = result.productName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -444,7 +476,7 @@ private fun HistoryCard(
                     Text(
                         text = result.brand,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFF94A3B8),
                         maxLines = 1
                     )
                 }
@@ -458,7 +490,7 @@ private fun HistoryCard(
                 Text(
                     text = "${result.category.title} • $formattedDate",
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    color = Color(0xFF64748B)
                 )
             }
 
@@ -484,10 +516,10 @@ private fun SavedItemCard(
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
             .clickable { onClick() }
     ) {
         Row(
@@ -504,7 +536,7 @@ private fun SavedItemCard(
                     modifier = Modifier
                         .size(54.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFFF1F5F9))
+                        .background(Color(0xFF0F172A))
                 )
                 Spacer(modifier = Modifier.width(12.dp))
             }
@@ -514,7 +546,7 @@ private fun SavedItemCard(
                     text = item.productName,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -523,7 +555,7 @@ private fun SavedItemCard(
                     Text(
                         text = item.brand,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFF94A3B8),
                         maxLines = 1
                     )
                 }
@@ -533,7 +565,7 @@ private fun SavedItemCard(
                 Text(
                     text = item.statusSummary,
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF94A3B8),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -565,13 +597,13 @@ private fun EmptyStateView(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(EmeraldPrimary.copy(alpha = 0.12f)),
+                .background(Color(0xFF10B981).copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = EmeraldPrimary,
+                tint = Color(0xFF10B981),
                 modifier = Modifier.size(36.dp)
             )
         }
@@ -582,7 +614,7 @@ private fun EmptyStateView(
             text = title,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = Color.White,
             textAlign = TextAlign.Center
         )
 
@@ -591,7 +623,7 @@ private fun EmptyStateView(
         Text(
             text = description,
             fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Color(0xFF94A3B8),
             textAlign = TextAlign.Center,
             lineHeight = 18.sp
         )

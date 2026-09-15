@@ -70,54 +70,67 @@ fun ECodeDirectoryScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color(0xFF0F172A),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
-                    .padding(top = 12.dp, start = 16.dp, end = 16.dp, bottom = 8.dp)
+                    .background(Color(0xFF0F172A))
+                    .padding(top = 16.dp, start = 16.dp, end = 16.dp, bottom = 8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.MenuBook,
-                        contentDescription = "Encyclopedia",
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .background(Color(0xFF10B981).copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MenuBook,
+                            contentDescription = "Encyclopedia",
+                            tint = Color(0xFF10B981),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = "E-Numbers Encyclopedia",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = Color.White
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Search Bar
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
-                    placeholder = { Text("Search E-number or name (e.g. E120, Carmine, E471)") },
+                    placeholder = { Text("Search E-number or name (e.g. E120, E471)", color = Color(0xFF64748B)) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
                             contentDescription = "Search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = Color(0xFF64748B)
                         )
                     },
                     trailingIcon = {
                         if (searchQuery.isNotBlank()) {
                             IconButton(onClick = { viewModel.onSearchQueryChanged("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                Icon(Icons.Default.Clear, contentDescription = "Clear search", tint = Color(0xFF94A3B8))
                             }
                         }
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = EmeraldPrimary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = Color(0xFF1E293B),
+                        unfocusedContainerColor = Color(0xFF1E293B),
+                        focusedBorderColor = Color(0xFF10B981),
+                        unfocusedBorderColor = Color(0xFF334155),
+                        cursorColor = Color(0xFF10B981)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -134,7 +147,7 @@ fun ECodeDirectoryScreen(
                     items(ECodeFilter.entries) { filter ->
                         val isSelected = selectedFilter == filter
                         val filterColor = when (filter) {
-                            ECodeFilter.ALL -> EmeraldPrimary
+                            ECodeFilter.ALL -> Color(0xFF10B981)
                             ECodeFilter.HALAL -> StatusHalalGreen
                             ECodeFilter.HARAM -> StatusHaramRed
                             ECodeFilter.MASHBUH -> StatusMashbuhAmber
@@ -150,12 +163,21 @@ fun ECodeDirectoryScreen(
                                         ECodeFilter.HARAM -> "Haram"
                                         ECodeFilter.MASHBUH -> "Doubtful"
                                     },
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) filterColor else Color(0xFF94A3B8)
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color(0xFF1E293B),
+                                labelColor = Color(0xFF94A3B8),
                                 selectedContainerColor = filterColor.copy(alpha = 0.15f),
                                 selectedLabelColor = filterColor
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = Color(0xFF334155),
+                                selectedBorderColor = filterColor
                             )
                         )
                     }
@@ -174,13 +196,13 @@ fun ECodeDirectoryScreen(
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                        tint = Color(0xFF64748B),
                         modifier = Modifier.size(48.dp)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "No E-Codes found matching \"$searchQuery\"",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFF94A3B8),
                         fontSize = 14.sp
                     )
                 }
@@ -211,6 +233,10 @@ fun ECodeDirectoryScreen(
         val eCode = selectedECode!!
         AlertDialog(
             onDismissRequest = { viewModel.selectECode(null) },
+            containerColor = Color(0xFF1E293B),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFF94A3B8),
+            modifier = Modifier.border(1.dp, Color(0xFF334155), RoundedCornerShape(24.dp)),
             title = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -222,13 +248,13 @@ fun ECodeDirectoryScreen(
                             text = eCode.code,
                             fontWeight = FontWeight.Black,
                             fontSize = 22.sp,
-                            color = EmeraldPrimary
+                            color = Color(0xFF10B981)
                         )
                         Text(
                             text = eCode.name,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = Color.White
                         )
                     }
                 }
@@ -247,7 +273,7 @@ fun ECodeDirectoryScreen(
             },
             confirmButton = {
                 TextButton(onClick = { viewModel.selectECode(null) }) {
-                    Text("Close")
+                    Text("Close", color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
                 }
             }
         )
@@ -261,10 +287,10 @@ private fun ECodeCard(
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFF334155), RoundedCornerShape(14.dp))
             .clickable { onClick() }
     ) {
         Row(
@@ -278,13 +304,13 @@ private fun ECodeCard(
                         text = eCode.code,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "• ${eCode.category}",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFF94A3B8)
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -292,14 +318,14 @@ private fun ECodeCard(
                     text = eCode.name,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
                     maxLines = 1
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Source: ${eCode.source}",
                     fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color(0xFF94A3B8),
                     maxLines = 1
                 )
             }
@@ -318,14 +344,14 @@ private fun DetailSection(label: String, content: String) {
             text = label.uppercase(),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Color(0xFF64748B),
             letterSpacing = 0.5.sp
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = content,
             fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = Color.White,
             lineHeight = 18.sp
         )
     }

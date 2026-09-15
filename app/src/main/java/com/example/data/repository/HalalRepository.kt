@@ -117,6 +117,13 @@ class HalalRepository(
             return@withContext Result.success(result)
         }
 
+        // 1.5. Check Local History Cache (Zero API/AI requests for repeated scans!)
+        val localCachedRecord = scanHistoryDao.getByBarcode(cleanBarcode)
+        if (localCachedRecord != null) {
+            val result = localCachedRecord.toDomain().copy(scanMode = scanMode, scanTimestamp = System.currentTimeMillis())
+            return@withContext Result.success(result)
+        }
+
         // 2. Fetch from Open Food Facts API
         var apiResult: Result<ProductAnalysisResult>? = null
         try {
@@ -267,6 +274,14 @@ class HalalRepository(
     ): ProductAnalysisResult = withContext(Dispatchers.IO) {
         if (!isOnline()) {
             throw Exception("An active internet connection is required for accurate AI analysis. Please enable your internet connection and try again.")
+        }
+
+        val cleanOcrText = ocrText.trim()
+        if (cleanOcrText.length > 5) {
+            val localCachedRecord = scanHistoryDao.getByIngredientsText(cleanOcrText)
+            if (localCachedRecord != null) {
+                return@withContext localCachedRecord.toDomain().copy(scanMode = scanMode, scanTimestamp = System.currentTimeMillis())
+            }
         }
 
         val engine = HalalAnalysisEngine(cachedECodesMap)
