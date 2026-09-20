@@ -29,7 +29,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -371,7 +374,7 @@ private fun ShoppingItemCard(
                     fontSize = 14.sp,
                     textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
                     color = if (item.isChecked) Color(0xFF64748B) else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -398,7 +401,8 @@ private fun ShoppingItemCard(
                             text = item.brand,
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -408,7 +412,7 @@ private fun ShoppingItemCard(
                         text = item.notes,
                         fontSize = 11.sp,
                         color = Color(0xFF475569),
-                        maxLines = 1,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp)
                     )
@@ -459,8 +463,28 @@ private fun HistoryCard(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF0F172A))
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF10B981).copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = when (result.category) {
+                            com.example.model.ProductCategory.COSMETICS -> Icons.Default.Face
+                            com.example.model.ProductCategory.PHARMACEUTICALS -> Icons.Default.Medication
+                            com.example.model.ProductCategory.FOOD -> Icons.Default.Fastfood
+                        },
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -468,7 +492,7 @@ private fun HistoryCard(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -477,7 +501,8 @@ private fun HistoryCard(
                         text = result.brand,
                         fontSize = 12.sp,
                         color = Color(0xFF94A3B8),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -538,8 +563,24 @@ private fun SavedItemCard(
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFF0F172A))
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF10B981).copy(alpha = 0.1f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Fastfood,
+                        contentDescription = null,
+                        tint = Color(0xFF10B981),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -547,7 +588,7 @@ private fun SavedItemCard(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -556,7 +597,8 @@ private fun SavedItemCard(
                         text = item.brand,
                         fontSize = 12.sp,
                         color = Color(0xFF94A3B8),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -566,7 +608,7 @@ private fun SavedItemCard(
                     text = item.statusSummary,
                     fontSize = 11.sp,
                     color = Color(0xFF94A3B8),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

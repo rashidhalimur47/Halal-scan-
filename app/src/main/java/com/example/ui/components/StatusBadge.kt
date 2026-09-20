@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -47,29 +48,30 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     isLarge: Boolean = false
 ) {
+    val isDark = isSystemInDarkTheme()
     val (bgColor, borderColor, textColor, icon) = when (status) {
         IngredientStatus.HALAL -> Quad(
-            StatusHalalGreenBg,
-            StatusHalalGreenBorder,
-            StatusHalalGreen,
+            if (isDark) Color(0xFF064E3B).copy(alpha = 0.4f) else StatusHalalGreenBg,
+            if (isDark) Color(0xFF059669).copy(alpha = 0.5f) else StatusHalalGreenBorder,
+            if (isDark) Color(0xFF34D399) else StatusHalalGreen,
             Icons.Default.CheckCircle
         )
         IngredientStatus.HARAM -> Quad(
-            StatusHaramRedBg,
-            StatusHaramRedBorder,
-            StatusHaramRed,
+            if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.4f) else StatusHaramRedBg,
+            if (isDark) Color(0xFFDC2626).copy(alpha = 0.5f) else StatusHaramRedBorder,
+            if (isDark) Color(0xFFFCA5A5) else StatusHaramRed,
             Icons.Default.Close
         )
         IngredientStatus.MASHBUH -> Quad(
-            StatusMashbuhAmberBg,
-            StatusMashbuhAmberBorder,
-            StatusMashbuhAmber,
+            if (isDark) Color(0xFF78350F).copy(alpha = 0.4f) else StatusMashbuhAmberBg,
+            if (isDark) Color(0xFFD97706).copy(alpha = 0.5f) else StatusMashbuhAmberBorder,
+            if (isDark) Color(0xFFFCD34D) else StatusMashbuhAmber,
             Icons.Default.Warning
         )
         IngredientStatus.UNKNOWN -> Quad(
-            StatusUnknownGrayBg,
-            StatusUnknownGray.copy(alpha = 0.3f),
-            StatusUnknownGray,
+            if (isDark) Color(0xFF374151).copy(alpha = 0.4f) else StatusUnknownGrayBg,
+            if (isDark) Color(0xFF4B5563).copy(alpha = 0.5f) else StatusUnknownGray.copy(alpha = 0.3f),
+            if (isDark) Color(0xFFD1D5DB) else StatusUnknownGray,
             Icons.Default.Help
         )
     }
@@ -78,6 +80,17 @@ fun StatusBadge(
     val paddingV = if (isLarge) 8.dp else 4.dp
     val iconSize = if (isLarge) 20.dp else 14.dp
     val fontSize = if (isLarge) 16.sp else 12.sp
+
+    val textToDisplay = if (isLarge) {
+        status.displayName.uppercase()
+    } else {
+        when (status) {
+            IngredientStatus.HALAL -> "HALAL"
+            IngredientStatus.HARAM -> "HARAM"
+            IngredientStatus.MASHBUH -> "MASHBUH"
+            IngredientStatus.UNKNOWN -> "UNKNOWN"
+        }
+    }
 
     Row(
         modifier = modifier
@@ -96,7 +109,7 @@ fun StatusBadge(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = status.displayName.uppercase(),
+            text = textToDisplay,
             color = textColor,
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,

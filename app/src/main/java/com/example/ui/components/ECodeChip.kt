@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.model.ECode
 import com.example.model.IngredientStatus
 import com.example.ui.theme.StatusHalalGreen
@@ -72,7 +73,8 @@ fun ECodeChip(
             text = eCode.name,
             fontSize = 12.sp,
             color = Color(0xFF475569),
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

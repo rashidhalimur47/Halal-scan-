@@ -3,12 +3,18 @@ package com.example.ui.screens.result
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AddShoppingCart
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
@@ -32,6 +38,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Help
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -41,7 +48,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +77,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,11 +96,8 @@ import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.StatusHalalGreen
-import com.example.ui.theme.StatusHalalGreenBg
 import com.example.ui.theme.StatusHaramRed
-import com.example.ui.theme.StatusHaramRedBg
 import com.example.ui.theme.StatusMashbuhAmber
-import com.example.ui.theme.StatusMashbuhAmberBg
 import com.example.ui.viewmodel.ScanViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -117,195 +123,219 @@ fun ResultDetailScreen(
 
     var selectedECodeDialog by remember { mutableStateOf<ECode?>(null) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = { Text("Product Verdict", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
-                navigationIcon = {
-                    IconButton(onClick = onBackToScan) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back to Scanner"
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            viewModel.toggleSave(result, isSaved)
-                            scope.launch {
-                                snackbarHostState.showSnackbar(
-                                    if (!isSaved) "Saved to bookmarks" else "Removed from bookmarks"
-                                )
-                            }
-                        },
-                        modifier = Modifier.testTag("bookmark_button")
-                    ) {
-                        Icon(
-                            imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                            contentDescription = "Save Item",
-                            tint = if (isSaved) GoldAccent else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+    // FORCE ULTRAPREMIUM FORCED DARK MODE SCHEME
+    val halalDarkColors = darkColorScheme(
+        background = Color(0xFF090D16),
+        surface = Color(0xFF111827),
+        onBackground = Color(0xFFF8FAFC),
+        onSurface = Color(0xFFF8FAFC),
+        surfaceVariant = Color(0xFF1E293B),
+        onSurfaceVariant = Color(0xFF94A3B8),
+        outline = Color(0xFF334155),
+        primary = Color(0xFF10B981)
+    )
 
-                    IconButton(
-                        onClick = {
-                            shareProductResult(context, result)
+    MaterialTheme(colorScheme = halalDarkColors) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = Color(0xFF090D16),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = { Text("Product Verdict", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color.White) },
+                    navigationIcon = {
+                        IconButton(onClick = onBackToScan) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to Scanner",
+                                tint = Color.White
+                            )
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share Verdict"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                viewModel.toggleSave(result, isSaved)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (!isSaved) "Saved to bookmarks" else "Removed from bookmarks"
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("bookmark_button")
+                        ) {
+                            Icon(
+                                imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                contentDescription = "Save Item",
+                                tint = if (isSaved) GoldAccent else Color.White
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                shareProductResult(context, result)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share Verdict",
+                                tint = Color.White
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color(0xFF090D16),
+                        titleContentColor = Color.White,
+                        navigationIconContentColor = Color.White
+                    )
                 )
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Status Hero Banner
-            VerdictHeroBanner(result = result)
-
-            // Product Information Header & Category
-            ProductHeaderCard(result = result)
-
-            // Islamic Scholarly & Fiqh Jurisprudence Reference Card
-            if (!result.islamicScholarlyNote.isNullOrBlank()) {
-                IslamicScholarlyCard(note = result.islamicScholarlyNote, status = result.overallStatus)
             }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF090D16), Color(0xFF0F172A))
+                        )
+                    )
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Status Hero Banner
+                VerdictHeroBanner(result = result)
 
-            // Category Specific Advisory (if present)
-            if (!result.categoryAdvisory.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFEFF6FF),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFBFDBFE)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                // Product Information Header & Category
+                ProductHeaderCard(result = result)
+
+                // Islamic Scholarly & Fiqh Jurisprudence Reference Card
+                if (!result.islamicScholarlyNote.isNullOrBlank()) {
+                    IslamicScholarlyCard(note = result.islamicScholarlyNote, status = result.overallStatus)
+                }
+
+                // Category Specific Advisory (if present)
+                if (!result.categoryAdvisory.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF1E3A8A).copy(alpha = 0.25f),
+                        border = BorderStroke(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.HealthAndSafety,
-                            contentDescription = null,
-                            tint = Color(0xFF1D4ED8),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = result.categoryAdvisory,
-                            fontSize = 12.sp,
-                            color = Color(0xFF1E3A8A),
-                            lineHeight = 16.sp
-                        )
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.HealthAndSafety,
+                                contentDescription = null,
+                                tint = Color(0xFF60A5FA),
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = result.categoryAdvisory,
+                                fontSize = 13.sp,
+                                color = Color(0xFF93C5FD),
+                                lineHeight = 18.sp
+                            )
+                        }
                     }
                 }
-            }
 
-            // Allergen and Lifestyle Alert (if flagged)
-            if (result.allergenAlerts.isNotEmpty() || result.lifestyleAlerts.isNotEmpty()) {
-                AllergenAlertBanner(
-                    allergenAlerts = result.allergenAlerts,
-                    lifestyleAlerts = result.lifestyleAlerts
-                )
-            }
+                // Allergen and Lifestyle Alert (if flagged)
+                if (result.allergenAlerts.isNotEmpty() || result.lifestyleAlerts.isNotEmpty()) {
+                    AllergenAlertBanner(
+                        allergenAlerts = result.allergenAlerts,
+                        lifestyleAlerts = result.lifestyleAlerts
+                    )
+                }
 
-            // Smart Halal Alternatives Section (when Haram or Mashbuh)
-            if (result.overallStatus != IngredientStatus.HALAL && (result.halalAlternatives.isNotEmpty() || result.smartAlternativeItems.isNotEmpty())) {
-                SmartHalalAlternativesSection(
-                    tips = result.halalAlternatives,
-                    smartItems = result.smartAlternativeItems
-                )
-            }
+                // Smart Halal Alternatives Section (when Haram or Mashbuh)
+                if (result.overallStatus != IngredientStatus.HALAL && (result.halalAlternatives.isNotEmpty() || result.smartAlternativeItems.isNotEmpty())) {
+                    SmartHalalAlternativesSection(
+                        tips = result.halalAlternatives,
+                        smartItems = result.smartAlternativeItems
+                    )
+                }
 
-            // Detected E-Codes (if any)
-            if (result.detectedECodes.isNotEmpty()) {
-                DetectedECodesSection(
-                    eCodes = result.detectedECodes,
-                    onECodeClick = { selectedECodeDialog = it }
-                )
-            }
+                // Detected E-Codes (if any)
+                if (result.detectedECodes.isNotEmpty()) {
+                    DetectedECodesSection(
+                        eCodes = result.detectedECodes,
+                        onECodeClick = { selectedECodeDialog = it }
+                    )
+                }
 
-            // All Identified Ingredients Breakdown
-            if (result.detectedIngredients.isNotEmpty()) {
-                DetectedIngredientsList(ingredients = result.detectedIngredients)
-            }
+                // All Identified Ingredients Breakdown
+                if (result.detectedIngredients.isNotEmpty()) {
+                    DetectedIngredientsList(ingredients = result.detectedIngredients)
+                }
 
-            // Raw Ingredients Text Accordion
-            if (result.rawIngredientsText.isNotBlank()) {
-                RawIngredientsCard(
-                    text = result.rawIngredientsText,
-                    onCopy = {
-                        clipboardManager.setText(AnnotatedString(result.rawIngredientsText))
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Copied ingredients text to clipboard")
+                // Raw Ingredients Text Accordion
+                if (result.rawIngredientsText.isNotBlank()) {
+                    RawIngredientsCard(
+                        text = result.rawIngredientsText,
+                        onCopy = {
+                            clipboardManager.setText(AnnotatedString(result.rawIngredientsText))
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Copied ingredients text")
+                            }
                         }
-                    }
-                )
+                    )
+                }
+
+                // Action: Scan Another Product
+                Button(
+                    onClick = onBackToScan,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("scan_another_button")
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(20.dp), tint = Color.Black)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Scan Another Product", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                }
+
+                // Beautiful Islamic & Scholarly Disclaimer Card
+                IslamicDisclaimerCard()
+
+                Spacer(modifier = Modifier.height(24.dp))
             }
-
-            // Action: Scan Another Product
-            Button(
-                onClick = onBackToScan,
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("scan_another_button")
-            ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Scan Another Product", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-
-            // Beautiful Islamic & Scholarly Disclaimer Card (Saves from Gunaah / Liability)
-            IslamicDisclaimerCard()
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
 private fun VerdictHeroBanner(result: ProductAnalysisResult) {
-    val (gradientColors, icon, verdictTitle, textColor) = when (result.overallStatus) {
+    val (gradientColors, icon, verdictTitle, tintColor) = when (result.overallStatus) {
         IngredientStatus.HALAL -> Quad(
-            listOf(Color(0xFF047857), Color(0xFF059669)),
+            listOf(Color(0xFF047857), Color(0xFF064E3B)),
             Icons.Default.CheckCircle,
-            "HALAL CERTIFIED / SUITABLE",
-            Color.White
+            "HALAL SUITABLE",
+            Color(0xFF34D399)
         )
         IngredientStatus.HARAM -> Quad(
-            listOf(Color(0xFF991B1B), Color(0xFFDC2626)),
+            listOf(Color(0xFF991B1B), Color(0xFF450A0A)),
             Icons.Default.Close,
             "HARAM (PROHIBITED)",
-            Color.White
+            Color(0xFFFCA5A5)
         )
         IngredientStatus.MASHBUH -> Quad(
-            listOf(Color(0xFFB45309), Color(0xFFD97706)),
+            listOf(Color(0xFFB45309), Color(0xFF451A03)),
             Icons.Default.Warning,
-            "MASHBUH (DOUBTFUL ORIGIN)",
-            Color.White
+            "MASHBUH (DOUBTFUL)",
+            Color(0xFFFCD34D)
         )
         IngredientStatus.UNKNOWN -> Quad(
-            listOf(Color(0xFF334155), Color(0xFF475569)),
+            listOf(Color(0xFF334155), Color(0xFF0F172A)),
             Icons.Default.Fastfood,
             "UNVERIFIED INGREDIENTS",
-            Color.White
+            Color(0xFFD1D5DB)
         )
     }
 
@@ -313,47 +343,46 @@ private fun VerdictHeroBanner(result: ProductAnalysisResult) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Brush.horizontalGradient(gradientColors))
+            .background(Brush.verticalGradient(gradientColors))
+            .border(1.5.dp, tintColor.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
             .padding(20.dp)
     ) {
         Column {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = verdictTitle,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = verdictTitle,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
 
-                    Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(14.dp))
 
-                    Column {
-                        Text(
-                            text = verdictTitle,
-                            color = textColor,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 0.5.sp
-                        )
-                        Text(
-                            text = "Based on Islamic jurisprudence analysis",
-                            color = textColor.copy(alpha = 0.85f),
-                            fontSize = 12.sp
-                        )
-                    }
+                Column {
+                    Text(
+                        text = verdictTitle,
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.5.sp
+                    )
+                    Text(
+                        text = "Unified Shariah Compliance Standard",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
 
@@ -361,20 +390,20 @@ private fun VerdictHeroBanner(result: ProductAnalysisResult) {
 
             Text(
                 text = result.statusSummary,
-                color = textColor,
+                color = Color.White,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Medium
             )
 
             if (result.haramCount > 0 || result.mashbuhCount > 0) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (result.haramCount > 0) {
-                        PillBadge(label = "${result.haramCount} Haram Item(s)", color = Color(0xFFFEE2E2), textColor = Color(0xFF991B1B))
+                        PillBadge(label = "${result.haramCount} Haram", color = Color(0xFF7F1D1D), textColor = Color(0xFFFCA5A5))
                     }
                     if (result.mashbuhCount > 0) {
-                        PillBadge(label = "${result.mashbuhCount} Doubtful (Mashbuh) Item(s)", color = Color(0xFFFEF3C7), textColor = Color(0xFF92400E))
+                        PillBadge(label = "${result.mashbuhCount} Mashbuh", color = Color(0xFF78350F), textColor = Color(0xFFFCD34D))
                     }
                 }
             }
@@ -386,9 +415,10 @@ private fun VerdictHeroBanner(result: ProductAnalysisResult) {
 private fun PillBadge(label: String, color: Color, textColor: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(color)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .border(1.dp, textColor.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         Text(text = label, color = textColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
@@ -397,11 +427,11 @@ private fun PillBadge(label: String, color: Color, textColor: Color) {
 @Composable
 private fun ProductHeaderCard(result: ProductAnalysisResult) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(20.dp))
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -413,16 +443,16 @@ private fun ProductHeaderCard(result: ProductAnalysisResult) {
                     contentDescription = result.productName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(76.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFF1F5F9))
+                        .background(Color(0xFF1E293B))
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(76.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(EmeraldPrimary.copy(alpha = 0.1f)),
+                        .background(EmeraldPrimary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -441,49 +471,48 @@ private fun ProductHeaderCard(result: ProductAnalysisResult) {
             Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = EmeraldPrimary.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = "${result.category.emoji} ${result.category.title}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldDark,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = EmeraldPrimary.copy(alpha = 0.15f)
+                ) {
+                    Text(
+                        text = "${result.category.emoji} ${result.category.title}",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = result.productName,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (!result.brand.isNullOrBlank()) {
                     Text(
                         text = "Brand: ${result.brand}",
                         fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFF94A3B8)
                     )
                 }
                 if (!result.barcode.isNullOrBlank()) {
                     Text(
                         text = "Barcode: ${result.barcode}",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        color = Color(0xFF64748B)
                     )
                 }
                 val formattedDate = SimpleDateFormat("MMM dd, yyyy • HH:mm", Locale.getDefault()).format(Date(result.scanTimestamp))
                 Text(
-                    text = "Scanned on $formattedDate",
+                    text = "Scanned: $formattedDate",
                     fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    color = Color(0xFF475569)
                 )
             }
         }
@@ -495,12 +524,18 @@ private fun SmartHalalAlternativesSection(
     tips: List<String>,
     smartItems: List<HalalAlternativeItem>
 ) {
+    val cardBg = Color(0xFF062019)
+    val cardBorder = Color(0xFF059669).copy(alpha = 0.4f)
+    val headerTextColor = Color(0xFF34D399)
+    val tipTextColor = Color(0xFFA7F3D0)
+    val dividerColor = Color(0xFF064E3B)
+
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4)),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.5.dp, Color(0xFF86EFAC), RoundedCornerShape(16.dp))
+            .border(1.5.dp, cardBorder, RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -508,66 +543,66 @@ private fun SmartHalalAlternativesSection(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(StatusHalalGreen),
+                        .background(Color(0xFF10B981)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Default.Lightbulb,
                         contentDescription = "Alternatives",
-                        tint = Color.White,
+                        tint = Color.Black,
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Halal Swaps & Safe Alternatives",
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF166534)
+                    color = headerTextColor
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             tips.forEach { tip ->
                 Row(
                     modifier = Modifier.padding(vertical = 3.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text(text = "• ", color = StatusHalalGreen, fontWeight = FontWeight.Bold)
+                    Text(text = "• ", color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
                     Text(
                         text = tip,
                         fontSize = 13.sp,
-                        color = Color(0xFF14532D),
+                        color = tipTextColor,
                         lineHeight = 18.sp
                     )
                 }
             }
 
             if (smartItems.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
                 Spacer(modifier = Modifier.height(10.dp))
-                Divider(color = Color(0xFFBBF7D0))
-                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
                     text = "Recommended 100% Halal Options:",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF166534)
+                    color = headerTextColor
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 smartItems.forEach { item ->
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color.White,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFDCFCE7)),
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0F172A),
+                        border = BorderStroke(1.dp, Color(0xFF1E293B)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 3.dp)
+                            .padding(vertical = 4.dp)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -577,20 +612,22 @@ private fun SmartHalalAlternativesSection(
                                     text = "${item.recommendedAlternative} (Replaces ${item.originalIngredient})",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = Color(0xFF166534)
+                                    color = Color(0xFF34D399),
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = item.category,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF15803D)
+                                    color = Color(0xFF10B981)
                                 )
                             }
                             Text(
                                 text = "Why safe: ${item.reasonWhySafe}",
                                 fontSize = 11.sp,
-                                color = Color(0xFF334155),
-                                modifier = Modifier.padding(top = 2.dp)
+                                color = Color(0xFF94A3B8),
+                                modifier = Modifier.padding(top = 4.dp)
                             )
                         }
                     }
@@ -606,21 +643,21 @@ private fun DetectedECodesSection(
     onECodeClick: (ECode) -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = "Identified E-Number Additives (${eCodes.size})",
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = Color.White
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 eCodes.forEach { eCode ->
@@ -634,23 +671,23 @@ private fun DetectedECodesSection(
 @Composable
 private fun DetectedIngredientsList(ingredients: List<DetectedIngredient>) {
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF1F2937), RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = "Detailed Ingredient Breakdown (${ingredients.size})",
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
-                color = MaterialTheme.colorScheme.onSurface
+                color = Color.White
             )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ingredients.forEach { item ->
                     IngredientBreakdownItem(item = item)
                 }
@@ -662,16 +699,16 @@ private fun DetectedIngredientsList(ingredients: List<DetectedIngredient>) {
 @Composable
 private fun IngredientBreakdownItem(item: DetectedIngredient) {
     val (bgColor, borderColor) = when (item.status) {
-        IngredientStatus.HALAL -> Pair(StatusHalalGreenBg, StatusHalalGreen)
-        IngredientStatus.HARAM -> Pair(StatusHaramRedBg, StatusHaramRed)
-        IngredientStatus.MASHBUH -> Pair(StatusMashbuhAmberBg, StatusMashbuhAmber)
-        IngredientStatus.UNKNOWN -> Pair(Color(0xFFF1F5F9), Color(0xFF64748B))
+        IngredientStatus.HALAL -> Pair(Color(0xFF064E3B).copy(alpha = 0.25f), Color(0xFF059669).copy(alpha = 0.4f))
+        IngredientStatus.HARAM -> Pair(Color(0xFF7F1D1D).copy(alpha = 0.25f), Color(0xFFDC2626).copy(alpha = 0.4f))
+        IngredientStatus.MASHBUH -> Pair(Color(0xFF78350F).copy(alpha = 0.25f), Color(0xFFD97706).copy(alpha = 0.4f))
+        IngredientStatus.UNKNOWN -> Pair(Color(0xFF1E293B).copy(alpha = 0.4f), Color(0xFF4B5563).copy(alpha = 0.4f))
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         color = bgColor,
-        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -688,8 +725,10 @@ private fun IngredientBreakdownItem(item: DetectedIngredient) {
                         text = item.name.replaceFirstChar { it.uppercase() },
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(8.dp))
                     StatusBadge(status = item.status)
                 }
 
@@ -698,7 +737,7 @@ private fun IngredientBreakdownItem(item: DetectedIngredient) {
                     Text(
                         text = item.reason,
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFF94A3B8),
                         lineHeight = 16.sp
                     )
                 }
@@ -715,9 +754,11 @@ private fun RawIngredientsCard(
     var expanded by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B).copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color(0xFF334155).copy(alpha = 0.5f), RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -729,17 +770,15 @@ private fun RawIngredientsCard(
                     text = "Raw Ingredient Label Text",
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = Color.White
                 )
-                Row {
-                    IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copy text",
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                IconButton(onClick = onCopy, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copy text",
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
@@ -748,7 +787,7 @@ private fun RawIngredientsCard(
             Text(
                 text = if (expanded || text.length < 150) text else text.take(150) + "...",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color(0xFF94A3B8),
                 lineHeight = 18.sp
             )
 
@@ -770,25 +809,25 @@ private fun RawIngredientsCard(
 @Composable
 private fun IslamicScholarlyCard(note: String, status: IngredientStatus) {
     val borderColor = when (status) {
-        IngredientStatus.HALAL -> Color(0xFF10B981)
-        IngredientStatus.HARAM -> Color(0xFFEF4444)
-        IngredientStatus.MASHBUH -> Color(0xFFF59E0B)
-        IngredientStatus.UNKNOWN -> Color(0xFF6B7280)
+        IngredientStatus.HALAL -> Color(0xFF059669)
+        IngredientStatus.HARAM -> Color(0xFFDC2626)
+        IngredientStatus.MASHBUH -> Color(0xFFD97706)
+        IngredientStatus.UNKNOWN -> Color(0xFF4B5563)
     }
     val bgGradient = when (status) {
-        IngredientStatus.HALAL -> listOf(Color(0xFFECFDF5), Color(0xFFF0FDF4))
-        IngredientStatus.HARAM -> listOf(Color(0xFFFEF2F2), Color(0xFFFFF1F2))
-        IngredientStatus.MASHBUH -> listOf(Color(0xFFFFFBEB), Color(0xFFFEF3C7))
-        IngredientStatus.UNKNOWN -> listOf(Color(0xFFF8FAFC), Color(0xFFF1F5F9))
+        IngredientStatus.HALAL -> listOf(Color(0xFF064E3B), Color(0xFF022C22))
+        IngredientStatus.HARAM -> listOf(Color(0xFF7F1D1D), Color(0xFF450A0A))
+        IngredientStatus.MASHBUH -> listOf(Color(0xFF78350F), Color(0xFF451A03))
+        IngredientStatus.UNKNOWN -> listOf(Color(0xFF1E293B), Color(0xFF0F172A))
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, borderColor.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-            .background(Brush.verticalGradient(bgGradient), RoundedCornerShape(16.dp))
+            .border(1.dp, borderColor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+            .background(Brush.verticalGradient(bgGradient), RoundedCornerShape(20.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -801,7 +840,7 @@ private fun IslamicScholarlyCard(note: String, status: IngredientStatus) {
                         modifier = Modifier
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(borderColor.copy(alpha = 0.15f)),
+                            .background(borderColor.copy(alpha = 0.2f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -816,20 +855,20 @@ private fun IslamicScholarlyCard(note: String, status: IngredientStatus) {
                         text = "Islamic Fiqh References",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = Color.White
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = borderColor.copy(alpha = 0.15f)
+                    color = borderColor.copy(alpha = 0.2f)
                 ) {
                     Text(
                         text = "Fiqh Note",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = borderColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -839,7 +878,7 @@ private fun IslamicScholarlyCard(note: String, status: IngredientStatus) {
             Text(
                 text = note,
                 fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                color = Color.White.copy(alpha = 0.9f),
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.Normal
             )
@@ -850,22 +889,13 @@ private fun IslamicScholarlyCard(note: String, status: IngredientStatus) {
 @Composable
 private fun IslamicDisclaimerCard() {
     Card(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        ),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        ),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
+        border = BorderStroke(1.dp, Color(0xFF1F2937)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.HealthAndSafety,
                     contentDescription = null,
@@ -877,7 +907,7 @@ private fun IslamicDisclaimerCard() {
                     text = "Islamic Disclaimer & Safety Notice",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = Color.White
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -885,7 +915,7 @@ private fun IslamicDisclaimerCard() {
                 text = "This app is an AI-assisted and database-driven educational tool to analyze ingredients based on Islamic Fiqh standards. While we strive for absolute accuracy, ingredients can change, database errors can happen, and human mistakes are possible. This tool is NOT a substitute for official Halal certification bodies. Always verify physical packaging. May Allah forgive any unintentional errors.",
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Color(0xFF94A3B8)
             )
         }
     }

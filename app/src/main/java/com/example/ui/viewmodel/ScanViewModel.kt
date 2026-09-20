@@ -62,6 +62,10 @@ class ScanViewModel(
     private var lastScannedBarcode: String? = null
     private var lastBarcodeScanTime = 0L
 
+    fun setUiState(state: ScanUiState) {
+        _uiState.value = state
+    }
+
     fun setScannerMode(mode: ScannerMode) {
         _scannerMode.value = mode
         _uiState.value = ScanUiState.Idle
@@ -220,6 +224,34 @@ class ScanViewModel(
         }
     }
 
+    fun analyzeBarcodeWithAi(barcode: String) {
+        if (barcode.isBlank()) return
+        viewModelScope.launch {
+            _uiState.value = ScanUiState.Loading("Activating Live Shariah AI Deep Lookup for barcode $barcode...")
+            try {
+                val productResult = repository.analyzeBarcodeWithAi(
+                    barcode = barcode.trim(),
+                    userProfile = _userProfile.value,
+                    category = _selectedCategory.value
+                )
+                if (productResult != null) {
+                    _lastAnalyzedResult.value = productResult
+                    _uiState.value = ScanUiState.Success(productResult)
+                } else {
+                    _uiState.value = ScanUiState.Error(
+                        message = "AI lookup did not return a valid analysis for barcode $barcode.",
+                        barcode = barcode
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.value = ScanUiState.Error(
+                    message = e.localizedMessage ?: "AI deep lookup failed.",
+                    barcode = barcode
+                )
+            }
+        }
+    }
+
     fun onOcrTextCaptured(text: String) {
         if (text.isBlank() || text.length < 5) return
         viewModelScope.launch {
@@ -288,24 +320,40 @@ class ScanViewModel(
 
     fun analyzeImageForIngredients(context: Context, uri: Uri) {
         viewModelScope.launch {
-            _uiState.value = ScanUiState.Loading("AI is scanning photo and extracting ingredients...")
+            _uiState.value = ScanUiState.Loading("Reading ingredients text from packaging using Google ML Kit...")
             try {
                 val inputImage = InputImage.fromFilePath(context, uri)
                 val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                 recognizer.process(inputImage)
                     .addOnSuccessListener { visionText ->
-                        val text = visionText.text
-                        if (!text.isNullOrBlank() && text.length >= 5) {
-                            onOcrTextCaptured(text)
+                        val recognizedText = visionText.text
+                        if (recognizedText.isBlank()) {
+                            _uiState.value = ScanUiState.Error("Google ML Kit could not recognize any text on this packaging. Please ensure the packaging is well-lit, text is clear, and the camera is fully focused.")
                         } else {
-                            _uiState.value = ScanUiState.Error("No ingredients text found in this photo. Please take or upload a clearer, well-lit photo of the ingredients list.")
+                            viewModelScope.launch {
+                                _uiState.value = ScanUiState.Loading("Analyzing extracted ingredients with Shariah AI...")
+                                try {
+                                    val result = repository.analyzeOcrIngredients(
+                                        ocrText = recognizedText,
+                                        userProfile = _userProfile.value,
+                                        category = _selectedCategory.value,
+                                        scanMode = "OCR"
+                                    )
+                                    _lastAnalyzedResult.value = result
+                                    _uiState.value = ScanUiState.Success(result)
+                                } catch (e: Exception) {
+                                    _uiState.value = ScanUiState.Error(
+                                        message = e.localizedMessage ?: "Failed to analyze extracted ingredients text."
+                                    )
+                                }
+                            }
                         }
                     }
                     .addOnFailureListener { e ->
-                        _uiState.value = ScanUiState.Error("AI text extraction failed: ${e.localizedMessage}")
+                        _uiState.value = ScanUiState.Error("Google ML Kit Text Recognition failed: ${e.localizedMessage}. Please try again.")
                     }
             } catch (e: Exception) {
-                _uiState.value = ScanUiState.Error("Unable to open selected image: ${e.localizedMessage}")
+                _uiState.value = ScanUiState.Error("Unable to open selected image for text recognition: ${e.localizedMessage}")
             }
         }
     }

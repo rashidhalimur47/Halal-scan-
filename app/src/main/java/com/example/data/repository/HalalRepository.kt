@@ -206,10 +206,54 @@ class HalalRepository(
                         certifierName = certifier
                     )
 
+                    // Step 2: Automated Live AI Barcode Lookup Fallback if ingredients list is empty or classified as UNKNOWN
+                    val isPlaceholderName = productName.startsWith("Product (") || productName.equals("Unknown", ignoreCase = true)
+                    var aiSucceeded = false
+
+                    if ((combinedText.isBlank() || result.overallStatus == com.example.model.IngredientStatus.UNKNOWN) && !isHalalCertified && !isVeganCertified) {
+                        if (isPlaceholderName) {
+                            return@withContext Result.failure(
+                                Exception("We do not know whether this product is Halal, Haram, or Mashbuh. No ingredients were found in the database and the correct product name could not be identified. To be 100% safe, please capture a clear photo of the ingredients list on the packaging instead.")
+                            )
+                        } else {
+                            try {
+                                Log.d("HalalRepository", "Product ingredients are blank but has valid name: $productName. Initiating automated AI lookup fallback.")
+                                val aiResult = analyzeBarcodeWithAi(
+                                    barcode = cleanBarcode,
+                                    userProfile = userProfile,
+                                    category = category,
+                                    productName = productName,
+                                    brand = brand
+                                )
+                                if (aiResult != null && !aiResult.productName.startsWith("Product (") && !aiResult.productName.equals("Unknown", ignoreCase = true)) {
+                                    result = aiResult
+                                    aiSucceeded = true
+                                } else {
+                                    return@withContext Result.failure(
+                                        Exception("We do not know whether this product is Halal, Haram, or Mashbuh. The AI could not recognize this specific product or brand. To be 100% safe, please capture a clear photo of the ingredients list on the packaging instead.")
+                                    )
+                                }
+                            } catch (e: Exception) {
+                                Log.e("HalalRepository", "Automated AI barcode lookup fallback failed", e)
+                                return@withContext Result.failure(
+                                    Exception("We do not know whether this product is Halal, Haram, or Mashbuh. The AI could not recognize this specific product or brand. To be 100% safe, please capture a clear photo of the ingredients list on the packaging instead.")
+                                )
+                            }
+                        }
+                    }
+
+                    // Strict protection: If ingredients list is empty AND the product is not Halal/Vegan certified AND we didn't succeed with AI lookup,
+                    // DO NOT declare the product Halal based on local analysis of a blank ingredients list/placeholder name!
+                    if (combinedText.isBlank() && !isHalalCertified && !isVeganCertified && !aiSucceeded) {
+                        return@withContext Result.failure(
+                            Exception("We do not know whether this product is Halal, Haram, or Mashbuh. Please capture a clear photo of the ingredients list on the packaging to analyze its ingredients directly.")
+                        )
+                    }
+
                     // Hybrid Deep AI Check: Since offline database is limited in keyword count, if the product
-                    // is not certified Halal/Vegan, and contains ingredients list, let's trigger a comprehensive
+                    // is not certified Halal/Vegan, contains ingredients list, and is not already verified by lookup, let's trigger a comprehensive
                     // AI scan using GeminiClient to check all scientific terms/additives.
-                    if (!isHalalCertified && !isVeganCertified && combinedText.isNotBlank()) {
+                    if (!isHalalCertified && !isVeganCertified && combinedText.isNotBlank() && result.overallStatus != com.example.model.IngredientStatus.UNKNOWN) {
                         try {
                             val aiResult = com.example.data.remote.GeminiClient.analyzeIngredientsText(
                                 combinedText, 
@@ -227,14 +271,10 @@ class HalalRepository(
                                     statusSummary = aiResult.statusSummary + " [Verified by AI Deep Scan]"
                                 )
                             } else {
-                                return@withContext Result.failure(
-                                    Exception("Failed to connect to the AI server. Please check your internet connection and try again.")
-                                )
+                                Log.w("HalalRepository", "AI deep scan returned null; falling back to local analysis.")
                             }
                         } catch (e: Exception) {
-                            return@withContext Result.failure(
-                                Exception("Failed to connect to the AI server. Please check your internet connection and try again.")
-                            )
+                            Log.e("HalalRepository", "AI deep scan failed, falling back to local analysis", e)
                         }
                     }
 
@@ -261,6 +301,116 @@ class HalalRepository(
                 "Product barcode ($cleanBarcode) was not found in our verified database. To ensure 100% accuracy and avoid any doubt, please use the Camera Scan mode to scan the ingredients list printed on the product packaging directly."
             )
         )
+    }
+
+    /**
+     * Analyze product using direct multimodal image input via Gemini (Zero ML Kit reliance!)
+     */
+    suspend fun analyzeImageMultimodal(
+        base64Image: String,
+        userProfile: UserProfile,
+        category: ProductCategory = ProductCategory.FOOD,
+        scanMode: String = "CAMERA_AI"
+    ): ProductAnalysisResult = withContext(Dispatchers.IO) {
+        if (!isOnline()) {
+            throw Exception("An active internet connection is required for accurate AI analysis. Please enable your internet connection and try again.")
+        }
+
+        try {
+            val aiResult = com.example.data.remote.GeminiClient.analyzeIngredientsImage(
+                base64Image,
+                category.name,
+                userProfile.fiqhSchool
+            )
+            if (aiResult != null) {
+                val finalStatus = when (aiResult.overallStatus.uppercase()) {
+                    "HARAM" -> com.example.model.IngredientStatus.HARAM
+                    "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
+                    else -> com.example.model.IngredientStatus.HALAL
+                }
+                
+                val engine = HalalAnalysisEngine(cachedECodesMap)
+                val defaultResult = engine.analyze(
+                    rawText = aiResult.ingredients,
+                    barcode = null,
+                    productName = aiResult.productName,
+                    brand = aiResult.brand,
+                    imageUrl = null,
+                    userProfile = userProfile,
+                    scanMode = scanMode,
+                    category = category
+                )
+                
+                val result = defaultResult.copy(
+                    productName = aiResult.productName,
+                    brand = aiResult.brand ?: "Brand Unknown",
+                    overallStatus = finalStatus,
+                    statusSummary = aiResult.statusSummary + " [Direct AI Vision Analysis]"
+                )
+                
+                saveScanHistory(result)
+                result
+            } else {
+                throw Exception("Failed to analyze image with AI. Please ensure the ingredients list and product packaging are clearly visible and try again.")
+            }
+        } catch (e: Exception) {
+            Log.e("HalalRepository", "Multimodal AI Scan failed.", e)
+            throw Exception(e.message ?: "Failed to connect to the AI server. Please check your internet connection and try again.")
+        }
+    }
+
+    /**
+     * Analyze barcode using Gemini AI knowledge lookup
+     */
+    suspend fun analyzeBarcodeWithAi(
+        barcode: String,
+        userProfile: UserProfile,
+        category: ProductCategory = ProductCategory.FOOD,
+        productName: String? = null,
+        brand: String? = null
+    ): ProductAnalysisResult? = withContext(Dispatchers.IO) {
+        if (!isOnline()) {
+            throw Exception("An active internet connection is required for AI deep lookup. Please check your internet and try again.")
+        }
+        val aiResult = com.example.data.remote.GeminiClient.lookupAndAnalyzeBarcode(
+            barcode = barcode,
+            fiqhSchool = userProfile.fiqhSchool,
+            productName = productName,
+            brand = brand
+        )
+        if (aiResult != null) {
+            if (!aiResult.isFood || aiResult.productName.equals("Unknown", ignoreCase = true)) {
+                throw Exception("Shariah AI Deep Lookup did not recognize this product name or barcode. To ensure a 100% accurate Halal verdict, please take a clear photo of the ingredients list instead.")
+            }
+            val finalStatus = when (aiResult.overallStatus.uppercase()) {
+                "HARAM" -> com.example.model.IngredientStatus.HARAM
+                "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
+                else -> com.example.model.IngredientStatus.HALAL
+            }
+            
+            val engine = HalalAnalysisEngine(cachedECodesMap)
+            val defaultResult = engine.analyze(
+                rawText = aiResult.ingredients,
+                barcode = barcode,
+                productName = aiResult.productName,
+                brand = aiResult.brand,
+                imageUrl = null,
+                userProfile = userProfile,
+                scanMode = "CAMERA_AI",
+                category = category
+            )
+            
+            val result = defaultResult.copy(
+                productName = aiResult.productName,
+                brand = aiResult.brand ?: "Brand Unknown",
+                overallStatus = finalStatus,
+                statusSummary = aiResult.statusSummary + " [Live AI Deep Lookup]"
+            )
+            saveScanHistory(result)
+            result
+        } else {
+            null
+        }
     }
 
     /**
@@ -320,11 +470,10 @@ class HalalRepository(
                         statusSummary = aiResult.statusSummary + " [Verified by AI Deep Scan]"
                     )
                 } else {
-                    throw Exception("Failed to connect to the AI server. Please check your internet connection and try again.")
+                    Log.w("HalalRepository", "OCR AI Deep Scan returned null; falling back to local analysis.")
                 }
             } catch (e: Exception) {
-                Log.e("HalalRepository", "OCR AI Deep Scan failed.", e)
-                throw Exception(e.message ?: "Failed to connect to the AI server. Please check your internet connection and try again.")
+                Log.e("HalalRepository", "OCR AI Deep Scan failed, falling back to local analysis", e)
             }
             saveScanHistory(result)
         } else {

@@ -72,6 +72,22 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.ui.draw.shadow
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -90,11 +106,14 @@ fun CameraScannerView(
     onBarcodeDetected: (String) -> Unit,
     onOcrTextDetected: (String) -> Unit,
     onLowLightDetected: (Boolean) -> Unit = {},
+    onCaptureClick: ((ImageCapture) -> Unit)? = null,
+    onGalleryClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var camera by remember { mutableStateOf<Camera?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
@@ -125,7 +144,10 @@ fun CameraScannerView(
             onBarcodeDetected = onBarcodeDetected,
             onOcrTextDetected = onOcrTextDetected,
             onLowLightDetected = onLowLightDetected,
-            onCameraReady = { camera = it }
+            onCameraReady = { cameraInstance, captureInstance ->
+                camera = cameraInstance
+                imageCapture = captureInstance
+            }
         )
     }
 
@@ -211,6 +233,69 @@ fun CameraScannerView(
                 FocusRingIndicator()
             }
         }
+
+        // Shutter & Gallery Controls Overlay for OCR Mode (Ingredients)
+        if (mode == ScannerMode.OCR_INGREDIENTS) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 50.dp)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(0.85f),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left Gallery Button
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0F172A).copy(alpha = 0.85f))
+                            .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                            .clickable { onGalleryClick?.invoke() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = "Select Ingredients from Gallery",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    // Central Capture Shutter
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.25f))
+                            .border(4.dp, Color.White, CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                imageCapture?.let { onCaptureClick?.invoke(it) }
+                            }
+                            .padding(6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .background(Color.White)
+                        )
+                    }
+
+                    // Safe symmetry spacing
+                    Spacer(modifier = Modifier.size(56.dp))
+                }
+            }
+        }
     }
 }
 
@@ -253,7 +338,7 @@ private fun bindCameraUseCases(
     onBarcodeDetected: (String) -> Unit,
     onOcrTextDetected: (String) -> Unit,
     onLowLightDetected: (Boolean) -> Unit,
-    onCameraReady: (Camera) -> Unit
+    onCameraReady: (Camera, ImageCapture) -> Unit
 ) {
     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
     cameraProviderFuture.addListener({
@@ -267,6 +352,10 @@ private fun bindCameraUseCases(
                 }
 
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+
+            val imageCapture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .build()
 
             val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -294,9 +383,10 @@ private fun bindCameraUseCases(
                 lifecycleOwner,
                 cameraSelector,
                 preview,
-                imageAnalysis
+                imageAnalysis,
+                imageCapture
             )
-            onCameraReady(cam)
+            onCameraReady(cam, imageCapture)
         } catch (exc: Exception) {
             exc.printStackTrace()
         }

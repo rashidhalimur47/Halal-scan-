@@ -5,7 +5,8 @@ data class DetectedIngredient(
     val status: IngredientStatus,
     val reason: String,
     val isECode: Boolean = false,
-    val eCodeDetails: ECode? = null
+    val eCodeDetails: ECode? = null,
+    val subCategoryName: String? = null
 )
 
 data class ProductAnalysisResult(

@@ -80,7 +80,8 @@ object FuzzyStringMatcher {
 
     /**
      * Check if a text contains a target keyword using strict boundary logic for short words
-     * and fuzzy distance for longer terms, strictly preventing false positives (e.g. pepsi vs pepsin, graham vs ham).
+     * and fuzzy distance for longer terms, strictly preventing false positives (e.g. pepsi vs pepsin, graham vs ham)
+     * and properly handling negations (e.g., "alcohol-free", "pork-free", "without gelatin").
      */
     fun containsFuzzy(text: String, target: String, threshold: Double = 0.88): Boolean {
         val lowerText = text.lowercase()
@@ -91,7 +92,31 @@ object FuzzyStringMatcher {
         // 1. Check exact word boundary match first
         val escapedTarget = Regex.escape(lowerTarget)
         val boundaryRegex = Regex("""(?i)(^|[^a-zA-Z0-9])$escapedTarget([^a-zA-Z0-9]|$)""")
-        if (boundaryRegex.containsMatchIn(lowerText)) {
+        val matchResult = boundaryRegex.find(lowerText)
+        if (matchResult != null) {
+            val matchIndex = matchResult.range.first
+            val startIndex = maxOf(0, matchIndex - 20)
+            val snippetBefore = lowerText.substring(startIndex, matchIndex)
+            val endIndex = minOf(lowerText.length, matchIndex + matchResult.value.length + 20)
+            val snippetAfter = lowerText.substring(matchIndex + matchResult.value.length, endIndex)
+
+            val isTargetNegation = lowerTarget.contains("free") || lowerTarget.contains("no ") || lowerTarget.contains("without")
+
+            if (!isTargetNegation) {
+                // Check if preceded by negation terms
+                val precededByNegation = listOf(
+                    "no ", "without ", "free from ", "free-from ", "0% ", "zero ", "non ", "non-", "not containing ", "contains no "
+                ).any { snippetBefore.endsWith(it) || snippetBefore.contains(it + lowerTarget) }
+
+                // Check if followed by negation terms
+                val followedByNegation = listOf(
+                    "-free", " free"
+                ).any { snippetAfter.startsWith(it) }
+
+                if (precededByNegation || followedByNegation) {
+                    return false
+                }
+            }
             return true
         }
 

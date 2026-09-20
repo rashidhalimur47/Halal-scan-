@@ -30,12 +30,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
@@ -132,6 +134,10 @@ import com.example.ui.theme.GoldLight
 import com.example.ui.viewmodel.ScanUiState
 import com.example.ui.viewmodel.ScanViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.core.content.ContextCompat
+import java.io.File
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 
@@ -183,7 +189,8 @@ fun ScannerScreen(
     }
 
     // Camera launcher for taking a photo of ingredients list
-    var tempPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var tempPhotoUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    val tempPhotoUri = tempPhotoUriString?.let { Uri.parse(it) }
     val takeIngredientsPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success: Boolean ->
@@ -241,6 +248,28 @@ fun ScannerScreen(
                 },
                 onLowLightDetected = { lowLight ->
                     isLowLightDetected = lowLight
+                },
+                onCaptureClick = { captureUseCase ->
+                    val cacheFile = File(context.cacheDir, "captured_ingredients_${System.currentTimeMillis()}.jpg")
+                    val outputOptions = ImageCapture.OutputFileOptions.Builder(cacheFile).build()
+                    viewModel.setUiState(ScanUiState.Loading("Capturing ingredients image..."))
+                    captureUseCase.takePicture(
+                        outputOptions,
+                        ContextCompat.getMainExecutor(context),
+                        object : ImageCapture.OnImageSavedCallback {
+                            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                val savedUri = Uri.fromFile(cacheFile)
+                                viewModel.analyzeImageForIngredients(context, savedUri)
+                            }
+
+                            override fun onError(exception: ImageCaptureException) {
+                                viewModel.setUiState(ScanUiState.Error("Failed to capture image: ${exception.message}"))
+                            }
+                        }
+                    )
+                },
+                onGalleryClick = {
+                    ingredientsGalleryPicker.launch("image/*")
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -300,7 +329,7 @@ fun ScannerScreen(
                                     .size(9.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF10B981))
-                            )
+                             )
                             Spacer(modifier = Modifier.width(8.dp))
                         }
                         Text(
@@ -352,6 +381,45 @@ fun ScannerScreen(
                         testTag = "settings_button",
                         onClick = { showSettingsPage = true }
                     )
+                }
+            }
+
+            if (isCameraActive) {
+                Spacer(modifier = Modifier.height(14.dp))
+                // Mode Selector Segmented Control
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .background(Color(0xFF0F172A).copy(alpha = 0.85f), RoundedCornerShape(24.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val modes = listOf(
+                        ScannerMode.BARCODE to "Barcode",
+                        ScannerMode.OCR_INGREDIENTS to "Ingredients"
+                    )
+                    modes.forEach { (modeOption, label) ->
+                        val isSelected = (modeOption == scannerMode)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(if (isSelected) Color(0xFF10B981) else Color.Transparent)
+                                .clickable {
+                                    viewModel.setScannerMode(modeOption)
+                                }
+                                .padding(horizontal = 28.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.65f),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.5.sp
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -490,104 +558,271 @@ fun ScannerScreen(
         // --- ERROR DIALOG ---
         if (uiState is ScanUiState.Error) {
             val error = uiState as ScanUiState.Error
-            AlertDialog(
-                onDismissRequest = { viewModel.resetState() },
-                containerColor = Color(0xFF0F172A),
-                icon = {
-                    Icon(
-                        imageVector = Icons.Outlined.WarningAmber,
-                        contentDescription = null,
-                        tint = GoldLight,
-                        modifier = Modifier.size(32.dp)
-                    )
-                },
-                title = {
-                    Text(
-                        text = "Product Not Found",
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontSize = 18.sp
-                    )
-                },
-                text = {
-                    Column {
-                        Text(
-                            text = "Sorry, this barcode was not found in our database. Would you like to analyze its ingredients with AI to verify its Halal status?",
-                            fontSize = 14.sp,
-                            color = Color(0xFFCBD5E1),
-                            lineHeight = 22.sp
+            if (error.barcode != null) {
+                AlertDialog(
+                    onDismissRequest = { viewModel.resetState() },
+                    containerColor = Color(0xFF0F172A),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = GoldLight,
+                            modifier = Modifier.size(32.dp)
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                    },
+                    title = {
                         Text(
-                            text = "Take a clear photo of the Ingredients List or upload one from your gallery:",
-                            fontSize = 13.sp,
-                            color = Color(0xFF94A3B8),
-                            lineHeight = 18.sp
+                            text = "Product Not Found",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        
-                        Row(
+                    },
+                    text = {
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            Text(
+                                text = "Sorry, this barcode was not found in our database. Would you like to use Shariah AI Deep Lookup to search for this product?",
+                                fontSize = 14.sp,
+                                color = Color(0xFFCBD5E1),
+                                lineHeight = 20.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+
                             Button(
                                 onClick = {
+                                    val b = error.barcode
                                     viewModel.resetState()
-                                    val uri = createTempPhotoUri()
-                                    tempPhotoUri = uri
-                                    takeIngredientsPhotoLauncher.launch(uri)
+                                    viewModel.analyzeBarcodeWithAi(b)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth().testTag("ai_deep_lookup_button")
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Take Photo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "AI Deep Lookup",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.Black
+                                    )
                                 }
                             }
                             
-                            Button(
-                                onClick = {
-                                    viewModel.resetState()
-                                    ingredientsGalleryPicker.launch("image/*")
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFF334155)))
+                                Text(
+                                    text = "OR SCAN INGREDIENTS",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF64748B),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                    letterSpacing = 1.sp
+                                )
+                                Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFF334155)))
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+                            
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.resetState()
+                                        val uri = createTempPhotoUri()
+                                        tempPhotoUriString = uri.toString()
+                                        takeIngredientsPhotoLauncher.launch(uri)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    contentPadding = PaddingValues(0.dp)
                                 ) {
-                                    Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Gallery", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Camera", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                
+                                Button(
+                                    onClick = {
+                                        viewModel.resetState()
+                                        ingredientsGalleryPicker.launch("image/*")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).height(44.dp),
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Gallery", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            viewModel.resetState()
-                            showManualInputDialog = true
+                    },
+                    confirmButton = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.resetState()
+                                }
+                            ) {
+                                Text("Cancel", color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            }
+                            Box(modifier = Modifier.size(1.dp, 20.dp).background(Color(0xFF334155)))
+                            TextButton(
+                                onClick = {
+                                    viewModel.resetState()
+                                    showManualInputDialog = true
+                                }
+                            ) {
+                                Text("Manual Input", color = Color(0xFF10B981), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
                         }
-                    ) {
-                        Text("Manual Input", color = Color(0xFF10B981), fontWeight = FontWeight.Bold)
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = { viewModel.resetState() }) {
-                        Text("Cancel", color = Color(0xFF94A3B8))
-                    }
-                }
-            )
+                )
+            } else {
+                AlertDialog(
+                    onDismissRequest = { viewModel.resetState() },
+                    containerColor = Color(0xFF0F172A),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Dangerous,
+                            contentDescription = null,
+                            tint = Color(0xFFEF4444),
+                            modifier = Modifier.size(32.dp)
+                        )
+                    },
+                    title = {
+                        Text(
+                            text = "Analysis Failed",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = error.message,
+                                fontSize = 14.sp,
+                                color = Color(0xFFCBD5E1),
+                                lineHeight = 22.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            
+                            Text(
+                                text = "Please try capturing the packaging ingredients list again or choose another image from your gallery:",
+                                fontSize = 13.sp,
+                                color = Color(0xFF94A3B8),
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        viewModel.resetState()
+                                        ingredientsGalleryPicker.launch("image/*")
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Gallery", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+
+                                Button(
+                                    onClick = {
+                                        viewModel.resetState()
+                                        val uri = createTempPhotoUri()
+                                        tempPhotoUriString = uri.toString()
+                                        takeIngredientsPhotoLauncher.launch(uri)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Retake", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            TextButton(
+                                onClick = { viewModel.resetState() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Cancel", color = Color(0xFF94A3B8), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    },
+                    confirmButton = {}
+                )
+            }
         }
 
         // --- MANUAL SEARCH DIALOG ---
@@ -762,73 +997,6 @@ fun ScannerScreen(
                             .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        // Fiqh School Selection Card
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.Tune, null, tint = Color(0xFF10B981), modifier = Modifier.size(20.dp))
-                                    Text(
-                                        text = "Select Fiqh School (Madhab)",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                Text(
-                                    text = "Adjusts Halal/Haram evaluation based on your chosen Islamic school of jurisprudence.",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFF94A3B8)
-                                )
-                                val schools = listOf(
-                                    "Hanafi" to "Hanafi",
-                                    "Shafi'i" to "Shafi'i",
-                                    "Maliki" to "Maliki",
-                                    "Hanbali" to "Hanbali"
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    schools.forEach { (schoolKey, schoolLabel) ->
-                                        val isSelected = userProfile.fiqhSchool == schoolKey
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(
-                                                    if (isSelected) Color(0xFF10B981).copy(alpha = 0.15f)
-                                                    else Color(0xFF0F172A)
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (isSelected) Color(0xFF10B981) else Color(0xFF334155),
-                                                    shape = RoundedCornerShape(10.dp)
-                                                )
-                                                .clickable {
-                                                    viewModel.changeFiqhSchool(schoolKey)
-                                                }
-                                                .padding(vertical = 10.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = schoolLabel,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) Color(0xFF10B981) else Color(0xFF94A3B8),
-                                                textAlign = TextAlign.Center
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
                         // Preferences Switch Card
                         Card(
                             shape = RoundedCornerShape(16.dp),
@@ -1354,7 +1522,7 @@ private fun ModernQuickResultCard(
                 color = Color.White,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 16.sp,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
 
@@ -1373,7 +1541,7 @@ private fun ModernQuickResultCard(
                 text = result.statusSummary,
                 color = Color(0xFFCBD5E1),
                 fontSize = 12.sp,
-                maxLines = 2,
+                maxLines = 5,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 16.sp
             )

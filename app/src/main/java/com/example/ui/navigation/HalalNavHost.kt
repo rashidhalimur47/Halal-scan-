@@ -44,11 +44,14 @@ import com.example.ui.screens.history.HistoryScreen
 import com.example.ui.screens.profile.DietaryProfileScreen
 import com.example.ui.screens.result.ResultDetailScreen
 import com.example.ui.screens.scanner.ScannerScreen
+import com.example.ui.screens.onboarding.OnboardingScreen
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.viewmodel.DirectoryViewModel
 import com.example.ui.viewmodel.HistoryViewModel
 import com.example.ui.viewmodel.ProfileViewModel
 import com.example.ui.viewmodel.ScanViewModel
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 
 enum class MainTab(
     val title: String,
@@ -68,108 +71,124 @@ fun HalalNavHost(
     profileViewModel: ProfileViewModel,
     modifier: Modifier = Modifier
 ) {
-    var currentTab by remember { mutableStateOf(MainTab.SCANNER) }
-    var activeResult by remember { mutableStateOf<ProductAnalysisResult?>(null) }
-
-    val userProfile by profileViewModel.userProfile.collectAsStateWithLifecycle()
-
-    // Sync user profile to scan engine
-    LaunchedEffect(userProfile) {
-        scanViewModel.updateUserProfile(userProfile)
+    val context = LocalContext.current
+    val sharedPrefs = remember { context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE) }
+    var onboardingCompleted by remember {
+        mutableStateOf(sharedPrefs.getBoolean("pref_onboarding_completed", false))
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        bottomBar = {
-            if (activeResult == null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                ) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                        tonalElevation = 0.dp,
+    if (!onboardingCompleted) {
+        OnboardingScreen(
+            onFinished = {
+                sharedPrefs.edit().putBoolean("pref_onboarding_completed", true).apply()
+                onboardingCompleted = true
+            },
+            modifier = modifier
+        )
+    } else {
+        var currentTab by remember { mutableStateOf(MainTab.SCANNER) }
+        var activeResult by remember { mutableStateOf<ProductAnalysisResult?>(null) }
+
+        val userProfile by profileViewModel.userProfile.collectAsStateWithLifecycle()
+
+        // Sync user profile to scan engine
+        LaunchedEffect(userProfile) {
+            scanViewModel.updateUserProfile(userProfile)
+        }
+
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            bottomBar = {
+                if (activeResult == null) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .border(
-                                width = 1.5.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                                shape = RoundedCornerShape(24.dp)
-                            )
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
                     ) {
-                        MainTab.entries.forEach { tab ->
-                            val isSelected = currentTab == tab
-                            NavigationBarItem(
-                                selected = isSelected,
-                                onClick = { currentTab = tab },
-                                icon = {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.title,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.title,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = EmeraldPrimary,
-                                    selectedTextColor = EmeraldPrimary,
-                                    indicatorColor = EmeraldPrimary.copy(alpha = 0.15f),
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag(tab.testTag)
-                            )
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                            tonalElevation = 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .border(
+                                    width = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(24.dp)
+                                )
+                        ) {
+                            MainTab.entries.forEach { tab ->
+                                val isSelected = currentTab == tab
+                                NavigationBarItem(
+                                    selected = isSelected,
+                                    onClick = { currentTab = tab },
+                                    icon = {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.title,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = tab.title,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = EmeraldPrimary,
+                                        selectedTextColor = EmeraldPrimary,
+                                        indicatorColor = EmeraldPrimary.copy(alpha = 0.15f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag(tab.testTag)
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (activeResult != null) {
-                ResultDetailScreen(
-                    result = activeResult!!,
-                    viewModel = scanViewModel,
-                    onBackToScan = {
-                        activeResult = null
-                        scanViewModel.resetState()
-                    }
-                )
-            } else {
-                when (currentTab) {
-                    MainTab.SCANNER -> {
-                        ScannerScreen(
-                            viewModel = scanViewModel,
-                            onNavigateToResult = { result ->
-                                activeResult = result
-                            }
-                        )
-                    }
-                    MainTab.DIRECTORY -> {
-                        ECodeDirectoryScreen(
-                            viewModel = directoryViewModel
-                        )
-                    }
-                    MainTab.HISTORY -> {
-                        HistoryScreen(
-                            viewModel = historyViewModel,
-                            onSelectProduct = { result ->
-                                activeResult = result
-                            }
-                        )
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (activeResult != null) {
+                    ResultDetailScreen(
+                        result = activeResult!!,
+                        viewModel = scanViewModel,
+                        onBackToScan = {
+                            activeResult = null
+                            scanViewModel.resetState()
+                        }
+                    )
+                } else {
+                    when (currentTab) {
+                        MainTab.SCANNER -> {
+                            ScannerScreen(
+                                viewModel = scanViewModel,
+                                onNavigateToResult = { result ->
+                                    activeResult = result
+                                }
+                            )
+                        }
+                        MainTab.DIRECTORY -> {
+                            ECodeDirectoryScreen(
+                                viewModel = directoryViewModel
+                            )
+                        }
+                        MainTab.HISTORY -> {
+                            HistoryScreen(
+                                viewModel = historyViewModel,
+                                onSelectProduct = { result ->
+                                    activeResult = result
+                                }
+                            )
+                        }
                     }
                 }
             }
