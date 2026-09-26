@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.ShoppingItemEntity
 import com.example.data.repository.HalalRepository
+import com.example.data.repository.BillingRepository
 import com.example.model.IngredientStatus
 import com.example.model.ProductAnalysisResult
 import com.example.model.ProductCategory
@@ -29,8 +30,14 @@ sealed interface ScanUiState {
 }
 
 class ScanViewModel(
-    private val repository: HalalRepository
+    private val repository: HalalRepository,
+    val billingRepository: BillingRepository
 ) : ViewModel() {
+
+    val isPremium: StateFlow<Boolean> = billingRepository.isPremium
+
+    fun canUserScan() = billingRepository.canUserScan()
+    fun getRemainingScans() = billingRepository.getRemainingScans()
 
     private val _uiState = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
@@ -97,6 +104,12 @@ class ScanViewModel(
         if (barcode == lastScannedBarcode && (now - lastBarcodeScanTime) < 2000) {
             return // Debounce same barcode within 2 seconds
         }
+
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
+
         lastScannedBarcode = barcode
         lastBarcodeScanTime = now
 
@@ -108,6 +121,10 @@ class ScanViewModel(
     }
 
     private fun processBatchBarcodeScan(barcode: String) {
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             val result = repository.fetchAndAnalyzeBarcode(
                 barcode = barcode.trim(),
@@ -116,6 +133,7 @@ class ScanViewModel(
                 scanMode = "BATCH"
             )
             result.onSuccess { product ->
+                billingRepository.recordScan()
                 // Avoid direct duplicate in basket or add to top
                 val current = _batchBasket.value.toMutableList()
                 val existingIndex = current.indexOfFirst { it.barcode == barcode }
@@ -136,6 +154,7 @@ class ScanViewModel(
                     scanMode = "BATCH"
                 ).copy(barcode = barcode, productName = "Item ($barcode)")
                 
+                billingRepository.recordScan()
                 val current = _batchBasket.value.toMutableList()
                 current.add(0, offlineItem)
                 _batchBasket.value = current
@@ -204,6 +223,10 @@ class ScanViewModel(
 
     fun analyzeBarcode(barcode: String) {
         if (barcode.isBlank()) return
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Searching product database for barcode $barcode...")
             val result = repository.fetchAndAnalyzeBarcode(
@@ -213,6 +236,7 @@ class ScanViewModel(
                 scanMode = "BARCODE"
             )
             result.onSuccess { productResult ->
+                billingRepository.recordScan()
                 _lastAnalyzedResult.value = productResult
                 _uiState.value = ScanUiState.Success(productResult)
             }.onFailure { error ->
@@ -226,6 +250,10 @@ class ScanViewModel(
 
     fun analyzeBarcodeWithAi(barcode: String) {
         if (barcode.isBlank()) return
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Activating Live Shariah AI Deep Lookup for barcode $barcode...")
             try {
@@ -235,6 +263,7 @@ class ScanViewModel(
                     category = _selectedCategory.value
                 )
                 if (productResult != null) {
+                    billingRepository.recordScan()
                     _lastAnalyzedResult.value = productResult
                     _uiState.value = ScanUiState.Success(productResult)
                 } else {
@@ -254,6 +283,10 @@ class ScanViewModel(
 
     fun onOcrTextCaptured(text: String) {
         if (text.isBlank() || text.length < 5) return
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Analyzing ingredient text (${_selectedCategory.value.title})...")
             try {
@@ -263,6 +296,7 @@ class ScanViewModel(
                     category = _selectedCategory.value,
                     scanMode = "OCR"
                 )
+                billingRepository.recordScan()
                 _lastAnalyzedResult.value = productResult
                 _uiState.value = ScanUiState.Success(productResult)
             } catch (e: Exception) {
@@ -275,6 +309,10 @@ class ScanViewModel(
 
     fun analyzeRawManualIngredients(ingredientsText: String) {
         if (ingredientsText.isBlank()) return
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Analyzing ingredients (${_selectedCategory.value.title})...")
             try {
@@ -284,6 +322,7 @@ class ScanViewModel(
                     category = _selectedCategory.value,
                     scanMode = "MANUAL"
                 )
+                billingRepository.recordScan()
                 _lastAnalyzedResult.value = productResult
                 _uiState.value = ScanUiState.Success(productResult)
             } catch (e: Exception) {
@@ -295,6 +334,10 @@ class ScanViewModel(
     }
 
     fun analyzeGalleryImage(context: Context, uri: Uri) {
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Scanning photo for barcode...")
             try {
@@ -319,6 +362,10 @@ class ScanViewModel(
     }
 
     fun analyzeImageForIngredients(context: Context, uri: Uri) {
+        if (!canUserScan()) {
+            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            return
+        }
         viewModelScope.launch {
             _uiState.value = ScanUiState.Loading("Reading ingredients text from packaging using Google ML Kit...")
             try {
@@ -339,6 +386,7 @@ class ScanViewModel(
                                         category = _selectedCategory.value,
                                         scanMode = "OCR"
                                     )
+                                    billingRepository.recordScan()
                                     _lastAnalyzedResult.value = result
                                     _uiState.value = ScanUiState.Success(result)
                                 } catch (e: Exception) {
@@ -371,10 +419,13 @@ class ScanViewModel(
 
     fun isItemSaved(id: String) = repository.isSaved(id)
 
-    class Factory(private val repository: HalalRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: HalalRepository,
+        private val billingRepository: BillingRepository
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ScanViewModel(repository) as T
+            return ScanViewModel(repository, billingRepository) as T
         }
     }
 }

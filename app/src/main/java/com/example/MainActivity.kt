@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.example.data.local.HalalDatabase
 import com.example.data.repository.HalalRepository
+import com.example.data.repository.BillingRepository
 import com.example.ui.navigation.HalalNavHost
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.DirectoryViewModel
@@ -20,9 +21,10 @@ class MainActivity : ComponentActivity() {
 
     private val database by lazy { HalalDatabase.getInstance(applicationContext) }
     private val repository by lazy { HalalRepository(applicationContext, database) }
+    private val billingRepository by lazy { BillingRepository(applicationContext) }
 
     private val scanViewModel: ScanViewModel by viewModels {
-        ScanViewModel.Factory(repository)
+        ScanViewModel.Factory(repository, billingRepository)
     }
 
     private val directoryViewModel: DirectoryViewModel by viewModels {

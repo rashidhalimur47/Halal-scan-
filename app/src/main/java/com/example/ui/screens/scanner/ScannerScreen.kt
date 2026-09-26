@@ -127,6 +127,7 @@ import com.example.model.ProductAnalysisResult
 import com.example.model.ProductCategory
 import com.example.ui.components.CameraScannerView
 import com.example.ui.components.ScannerMode
+import com.example.ui.screens.premium.PremiumPaywallScreen
 import com.example.ui.theme.EmeraldLight
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
@@ -158,6 +159,7 @@ fun ScannerScreen(
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
 
     var showSettingsPage by remember { mutableStateOf(false) }
+    var showPremiumPaywall by remember { mutableStateOf(false) }
 
     var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var isLowLightDetected by remember { mutableStateOf(false) }
@@ -208,7 +210,7 @@ fun ScannerScreen(
         }
         return androidx.core.content.FileProvider.getUriForFile(
             context,
-            "com.example.fileprovider",
+            "${context.packageName}.fileprovider",
             tempFile
         )
     }
@@ -280,7 +282,8 @@ fun ScannerScreen(
                 onRequestPermission = { cameraPermissionState.launchPermissionRequest() },
                 onStartScannerClick = { isCameraActive = true },
                 onManualInputClick = { showManualInputDialog = true },
-                onGalleryPickClick = { galleryImagePicker.launch("image/*") }
+                onGalleryPickClick = { galleryImagePicker.launch("image/*") },
+                onOpenPremium = { showPremiumPaywall = true }
             )
         }
 
@@ -308,11 +311,13 @@ fun ScannerScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .then(
+                            .clickable {
                                 if (isCameraActive) {
-                                    Modifier.clickable { isCameraActive = false }
-                                } else Modifier
-                            )
+                                    isCameraActive = false
+                                } else {
+                                    showPremiumPaywall = true
+                                }
+                            }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         if (isCameraActive) {
@@ -347,6 +352,41 @@ fun ScannerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // 💎 Diamond Pro Button (Violet / Purple Themed)
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color(0xFFA855F7).copy(alpha = 0.35f),
+                                        Color(0xFF7C3AED).copy(alpha = 0.20f),
+                                        Color(0xFF0F172A).copy(alpha = 0.85f)
+                                    )
+                                )
+                            )
+                            .border(
+                                width = 1.5.dp,
+                                brush = Brush.linearGradient(
+                                    listOf(Color(0xFFC084FC), Color(0xFF9333EA), Color(0xFF6B21A8))
+                                ),
+                                shape = CircleShape
+                            )
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { showPremiumPaywall = true }
+                            )
+                            .testTag("diamond_pro_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "💎",
+                            fontSize = 18.sp
+                        )
+                    }
+
                     // Torch
                     if (isCameraActive) {
                         GlassActionButton(
@@ -558,7 +598,73 @@ fun ScannerScreen(
         // --- ERROR DIALOG ---
         if (uiState is ScanUiState.Error) {
             val error = uiState as ScanUiState.Error
-            if (error.barcode != null) {
+            if (error.message.contains("limit", ignoreCase = true)) {
+                AlertDialog(
+                    onDismissRequest = { viewModel.resetState() },
+                    containerColor = Color(0xFF0F172A),
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier.size(36.dp)
+                        )
+                    },
+                    title = {
+                        Text(
+                            text = "Daily Limit Reached",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 20.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = error.message,
+                                fontSize = 14.sp,
+                                color = Color(0xFFCBD5E1),
+                                lineHeight = 20.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Button(
+                                onClick = {
+                                    viewModel.resetState()
+                                    showPremiumPaywall = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("View Pro Plans & Upgrade", color = Color.Black, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            PremiumSubscriptionSection(viewModel = viewModel)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { viewModel.resetState() }
+                        ) {
+                            Text("Maybe Later", color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            } else if (error.barcode != null) {
                 AlertDialog(
                     onDismissRequest = { viewModel.resetState() },
                     containerColor = Color(0xFF0F172A),
@@ -997,6 +1103,48 @@ fun ScannerScreen(
                             .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
+                        // Premium subscription section banner
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF1E293B),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    showSettingsPage = false
+                                    showPremiumPaywall = true
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .background(Color(0xFFF59E0B).copy(alpha = 0.18f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("👑", fontSize = 20.sp)
+                                    }
+                                    Column {
+                                        Text("HalalScan Pro Paywall", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text("Unlock unlimited scans & OCR", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                    }
+                                }
+                                Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp).graphicsLayer(rotationZ = 180f))
+                            }
+                        }
+
+                        // Detailed inline subscription section
+                        PremiumSubscriptionSection(viewModel = viewModel)
+
                         // Preferences Switch Card
                         Card(
                             shape = RoundedCornerShape(16.dp),
@@ -1305,6 +1453,14 @@ fun ScannerScreen(
                     }
                 }
             }
+        }
+
+        // --- FULL-PAGE PREMIUM PAYWALL OVERLAY ---
+        if (showPremiumPaywall) {
+            PremiumPaywallScreen(
+                viewModel = viewModel,
+                onClose = { showPremiumPaywall = false }
+            )
         }
     }
 }
@@ -1690,7 +1846,8 @@ private fun CameraPermissionRequestView(
     onRequestPermission: () -> Unit,
     onStartScannerClick: () -> Unit,
     onManualInputClick: () -> Unit,
-    onGalleryPickClick: () -> Unit
+    onGalleryPickClick: () -> Unit,
+    onOpenPremium: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -1708,7 +1865,7 @@ private fun CameraPermissionRequestView(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(100.dp))
+            Spacer(modifier = Modifier.height(70.dp))
 
             Box(
                 modifier = Modifier
@@ -1955,6 +2112,321 @@ fun ShariahScanlightLoader(modifier: Modifier = Modifier) {
                 topLeft = Offset(0f, if (scanlineOffset > 0) y - 12.dp.toPx() else y),
                 size = androidx.compose.ui.geometry.Size(width, 12.dp.toPx())
             )
+        }
+    }
+}
+
+@Composable
+fun PremiumSubscriptionSection(
+    viewModel: ScanViewModel,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context as? android.app.Activity }
+    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
+    val subscriptionDetails by viewModel.billingRepository.subscriptionDetails.collectAsStateWithLifecycle()
+    val billingError by viewModel.billingRepository.billingErrorMessage.collectAsStateWithLifecycle()
+
+    val monthlyProduct = subscriptionDetails.firstOrNull { it.productId == com.example.data.repository.BillingRepository.SUB_MONTHLY }
+    val yearlyProduct = subscriptionDetails.firstOrNull { it.productId == com.example.data.repository.BillingRepository.SUB_YEARLY }
+    val proProduct = subscriptionDetails.firstOrNull { it.productId == com.example.data.repository.BillingRepository.SUB_PRO }
+
+    val monthlyPrice = monthlyProduct?.subscriptionOfferDetails?.firstOrNull()
+        ?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice
+    val yearlyPrice = yearlyProduct?.subscriptionOfferDetails?.firstOrNull()
+        ?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E2F)),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(
+                width = 2.dp,
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(Color(0xFFE2E8F0), Color(0xFF10B981), Color(0xFFF59E0B))
+                ),
+                shape = RoundedCornerShape(20.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color(0xFFF59E0B),
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "HALAL SCAN PRO",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    color = Color.White,
+                    letterSpacing = 1.5.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = if (isPremium) {
+                    "★ Pro Membership Active ★"
+                } else {
+                    "Support pure, ad-free halal integrity with unlimited scans!"
+                },
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF10B981)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Benefit List
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Unlimited Shariah AI Deep Scans (No 3/day limits)", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Super-fast OCR Packaging Ingredient Analyzer", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Priority API speed & real-time updates", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            if (isPremium) {
+                Text(
+                    text = "You are a HalalScan Pro subscriber! Enjoy unlimited scans.",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = { viewModel.billingRepository.queryPurchases() },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Restore/Check Purchase", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                billingError?.let {
+                    Text(
+                        text = it,
+                        color = Color(0xFFEF4444),
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+
+                // If separate monthly and yearly products are configured in Play Console
+                if (monthlyProduct != null || yearlyProduct != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        // Monthly Option
+                        Button(
+                            onClick = {
+                                if (activity != null && monthlyProduct != null) {
+                                    viewModel.billingRepository.launchBillingFlow(activity, monthlyProduct)
+                                } else {
+                                    viewModel.billingRepository.querySubscriptionProducts()
+                                    viewModel.billingRepository.setBillingError("Google Play Store product details are loading. Please try again.")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                Text("Monthly", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(
+                                    text = monthlyPrice ?: "Fetching...",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+
+                        // Yearly Option
+                        Button(
+                            onClick = {
+                                if (activity != null && yearlyProduct != null) {
+                                    viewModel.billingRepository.launchBillingFlow(activity, yearlyProduct)
+                                } else {
+                                    viewModel.billingRepository.querySubscriptionProducts()
+                                    viewModel.billingRepository.setBillingError("Connecting to Google Play Store...")
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                Text("Yearly", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text(
+                                    text = yearlyPrice ?: "Fetching...",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White.copy(alpha = 0.9f)
+                                )
+                            }
+                        }
+                    }
+                } else if (proProduct != null) {
+                    // Single pro subscription with dynamic base plans
+                    val proOffers = proProduct.subscriptionOfferDetails ?: emptyList()
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (proOffers.isNotEmpty()) {
+                            proOffers.forEach { offer ->
+                                val phase = offer.pricingPhases.pricingPhaseList.firstOrNull()
+                                val formattedPrice = phase?.formattedPrice ?: "Subscribe"
+                                val billingPeriod = when {
+                                    phase?.billingPeriod?.contains("M") == true -> " (Monthly)"
+                                    phase?.billingPeriod?.contains("Y") == true -> " (Yearly)"
+                                    else -> ""
+                                }
+
+                                Button(
+                                    onClick = {
+                                        if (activity != null) {
+                                            viewModel.billingRepository.launchBillingFlow(activity, proProduct, offer.offerToken)
+                                        } else {
+                                            viewModel.billingRepository.setBillingError("Unable to open Google Play payment dialog.")
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Upgrade to Pro: $formattedPrice$billingPeriod",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    if (activity != null) {
+                                        viewModel.billingRepository.launchBillingFlow(activity, proProduct)
+                                    } else {
+                                        viewModel.billingRepository.setBillingError("Unable to open Google Play payment dialog.")
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Upgrade to HalalScan Pro",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // When loading or default state
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                viewModel.billingRepository.querySubscriptionProducts()
+                                viewModel.billingRepository.setBillingError("Connecting to Google Play Store. Please ensure you are connected to the internet.")
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                Text("Monthly Pro", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Subscribe", fontSize = 11.sp)
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                viewModel.billingRepository.querySubscriptionProducts()
+                                viewModel.billingRepository.setBillingError("Connecting to Google Play Store. Please ensure you are connected to the internet.")
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            ) {
+                                Text("Yearly Pro", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Subscribe", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+                
+                Spacer(modifier = Modifier.height(12.dp))
+                
+                TextButton(
+                    onClick = { viewModel.billingRepository.queryPurchases() }
+                ) {
+                    Text("Restore Existing Subscription", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                }
+            }
         }
     }
 }

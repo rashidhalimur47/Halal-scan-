@@ -30,3 +30,11 @@
 # Room database rules
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.**
+
+# Google Play Billing rules
+-keep class com.android.billingclient.** { *; }
+-keep class com.android.vending.billing.** { *; }
+
+# Google ML Kit rules
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.vision.** { *; }
