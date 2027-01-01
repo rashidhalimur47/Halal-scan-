@@ -2,8 +2,11 @@ package com.example.ui.screens.scanner
 
 import android.Manifest
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -15,7 +18,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
@@ -57,12 +60,14 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dangerous
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.example.ui.components.SkeuoButton
+import com.example.ui.components.SkeuoIconButton
+import com.example.ui.components.SkeuoOutlinedButton
+import com.example.ui.components.SkeuoTextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -157,9 +162,14 @@ fun ScannerScreen(
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val isTorchOn by viewModel.isTorchOn.collectAsStateWithLifecycle()
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
+    val remainingDailyScans by viewModel.remainingDailyScans.collectAsStateWithLifecycle()
 
-    var showSettingsPage by remember { mutableStateOf(false) }
-    var showPremiumPaywall by remember { mutableStateOf(false) }
+    val showSettingsPage by viewModel.showSettings.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshScanQuota()
+    }
 
     var zoomRatio by remember { mutableFloatStateOf(1.0f) }
     var isLowLightDetected by remember { mutableStateOf(false) }
@@ -172,21 +182,29 @@ fun ScannerScreen(
 
     val cameraPermissionState = rememberPermissionState(permission = Manifest.permission.CAMERA)
 
-    // Image Picker for Gallery Upload Scan
+    // Android Photo Picker for Gallery Upload Scan (zero broad storage permissions)
     val galleryImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            viewModel.analyzeGalleryImage(context, uri)
+            if (!viewModel.canUserScan()) {
+                viewModel.openQuotaDialog()
+            } else {
+                viewModel.analyzeGalleryImage(context, uri)
+            }
         }
     }
 
-    // Image Picker for Ingredients Gallery OCR Analysis
+    // Android Photo Picker for Ingredients Gallery OCR Analysis
     val ingredientsGalleryPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            viewModel.analyzeImageForIngredients(context, uri)
+            if (!viewModel.canUserScan()) {
+                viewModel.openQuotaDialog()
+            } else {
+                viewModel.analyzeImageForIngredients(context, uri)
+            }
         }
     }
 
@@ -198,16 +216,23 @@ fun ScannerScreen(
     ) { success: Boolean ->
         if (success) {
             tempPhotoUri?.let { uri ->
-                viewModel.analyzeImageForIngredients(context, uri)
+                if (!viewModel.canUserScan()) {
+                    viewModel.openQuotaDialog()
+                } else {
+                    viewModel.analyzeImageForIngredients(context, uri)
+                }
             }
         }
     }
 
     fun createTempPhotoUri(): Uri {
-        val tempFile = java.io.File.createTempFile("temp_ing_", ".jpg", context.cacheDir).apply {
-            createNewFile()
-            deleteOnExit()
+        val cameraTempDir = File(context.cacheDir, "camera_temp").apply { mkdirs() }
+        cameraTempDir.listFiles()?.forEach { staleFile ->
+            if (System.currentTimeMillis() - staleFile.lastModified() > 10 * 60 * 1000L) {
+                staleFile.delete()
+            }
         }
+        val tempFile = File.createTempFile("temp_ing_", ".jpg", cameraTempDir)
         return androidx.core.content.FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -215,23 +240,41 @@ fun ScannerScreen(
         )
     }
 
-    // Trigger Haptic Feedback & Show Quick Preview on Success
+    // Trigger Haptic/Sound Feedback based on user preferences & Show Quick Preview on Success
     LaunchedEffect(uiState) {
         if (uiState is ScanUiState.Success) {
             val result = (uiState as ScanUiState.Success).result
-            try {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            } catch (e: Exception) {
-                // Ignore if haptic not supported
+            if (userProfile.vibrationOnScan) {
+                try {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                } catch (_: Exception) {
+                    // Ignore if haptic not supported
+                }
+            }
+            if (userProfile.soundOnScan) {
+                try {
+                    val toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+                    toneGen.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+                    kotlinx.coroutines.delay(140)
+                    toneGen.release()
+                } catch (_: Exception) {
+                    // Ignore if audio device unavailable
+                }
             }
             quickPreviewResult = result
+        } else if (uiState is ScanUiState.Error) {
+            val error = (uiState as ScanUiState.Error)
+            if (error.message.contains("limit", ignoreCase = true)) {
+                viewModel.resetState()
+                viewModel.openQuotaDialog()
+            }
         }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF030712))
+            .background(Color.Transparent)
     ) {
         if (cameraPermissionState.status.isGranted && isCameraActive) {
             CameraScannerView(
@@ -240,38 +283,61 @@ fun ScannerScreen(
                 zoomRatio = zoomRatio,
                 onBarcodeDetected = { barcode ->
                     if (uiState is ScanUiState.Idle && quickPreviewResult == null) {
-                        viewModel.onBarcodeScanned(barcode)
+                        if (!viewModel.canUserScan()) {
+                            isCameraActive = false
+                            viewModel.openQuotaDialog()
+                        } else {
+                            viewModel.onBarcodeScanned(barcode)
+                        }
                     }
                 },
                 onOcrTextDetected = { ocrText ->
                     if (uiState is ScanUiState.Idle && quickPreviewResult == null) {
-                        viewModel.onOcrTextCaptured(ocrText)
+                        if (!viewModel.canUserScan()) {
+                            isCameraActive = false
+                            viewModel.openQuotaDialog()
+                        } else {
+                            viewModel.onOcrTextCaptured(ocrText)
+                        }
                     }
                 },
                 onLowLightDetected = { lowLight ->
                     isLowLightDetected = lowLight
                 },
                 onCaptureClick = { captureUseCase ->
-                    val cacheFile = File(context.cacheDir, "captured_ingredients_${System.currentTimeMillis()}.jpg")
-                    val outputOptions = ImageCapture.OutputFileOptions.Builder(cacheFile).build()
-                    viewModel.setUiState(ScanUiState.Loading("Capturing ingredients image..."))
-                    captureUseCase.takePicture(
-                        outputOptions,
-                        ContextCompat.getMainExecutor(context),
-                        object : ImageCapture.OnImageSavedCallback {
-                            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                val savedUri = Uri.fromFile(cacheFile)
-                                viewModel.analyzeImageForIngredients(context, savedUri)
-                            }
+                    if (!viewModel.canUserScan()) {
+                        isCameraActive = false
+                        viewModel.openQuotaDialog()
+                    } else {
+                        val cameraTempDir = File(context.cacheDir, "camera_temp").apply { mkdirs() }
+                        val cacheFile = File(cameraTempDir, "captured_ingredients_${System.currentTimeMillis()}.jpg")
+                        val outputOptions = ImageCapture.OutputFileOptions.Builder(cacheFile).build()
+                        viewModel.setUiState(ScanUiState.Loading("Capturing ingredients image..."))
+                        captureUseCase.takePicture(
+                            outputOptions,
+                            ContextCompat.getMainExecutor(context),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                    val savedUri = Uri.fromFile(cacheFile)
+                                    viewModel.analyzeImageForIngredients(context, savedUri)
+                                }
 
-                            override fun onError(exception: ImageCaptureException) {
-                                viewModel.setUiState(ScanUiState.Error("Failed to capture image: ${exception.message}"))
+                                override fun onError(exception: ImageCaptureException) {
+                                    cacheFile.delete()
+                                    viewModel.setUiState(ScanUiState.Error("Failed to capture image: ${exception.message}"))
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 },
                 onGalleryClick = {
-                    ingredientsGalleryPicker.launch("image/*")
+                    if (!viewModel.canUserScan()) {
+                        viewModel.openQuotaDialog()
+                    } else {
+                        ingredientsGalleryPicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -280,10 +346,30 @@ fun ScannerScreen(
             CameraPermissionRequestView(
                 isPermissionGranted = cameraPermissionState.status.isGranted,
                 onRequestPermission = { cameraPermissionState.launchPermissionRequest() },
-                onStartScannerClick = { isCameraActive = true },
-                onManualInputClick = { showManualInputDialog = true },
-                onGalleryPickClick = { galleryImagePicker.launch("image/*") },
-                onOpenPremium = { showPremiumPaywall = true }
+                onStartScannerClick = {
+                    if (viewModel.canUserScan()) {
+                        isCameraActive = true
+                    } else {
+                        viewModel.openQuotaDialog()
+                    }
+                },
+                onManualInputClick = {
+                    if (!viewModel.canUserScan()) {
+                        viewModel.openQuotaDialog()
+                    } else {
+                        showManualInputDialog = true
+                    }
+                },
+                onGalleryPickClick = {
+                    if (!viewModel.canUserScan()) {
+                        viewModel.openQuotaDialog()
+                    } else {
+                        galleryImagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                },
+                onOpenPremium = { viewModel.openPaywall() }
             )
         }
 
@@ -303,10 +389,10 @@ fun ScannerScreen(
             ) {
                 // Brand Badge / Back Button
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = Color(0xFF0F172A).copy(alpha = 0.82f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                    shadowElevation = 8.dp
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFF0E1A22).copy(alpha = 0.90f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                    shadowElevation = 2.dp
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -314,8 +400,8 @@ fun ScannerScreen(
                             .clickable {
                                 if (isCameraActive) {
                                     isCameraActive = false
-                                } else {
-                                    showPremiumPaywall = true
+                                } else if (!isPremium) {
+                                    viewModel.openPaywall()
                                 }
                             }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -331,19 +417,41 @@ fun ScannerScreen(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(9.dp)
+                                    .size(8.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF10B981))
-                             )
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
                         }
                         Text(
                             text = if (isCameraActive) "Exit Scanner" else "Halal Scanner",
                             color = Color.White,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.3.sp
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.1.sp
                         )
+
+                        if (!isPremium && !isCameraActive) {
+                            Spacer(modifier = Modifier.width(7.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(if (remainingDailyScans > 0) Color(0xFF10B981) else Color(0xFFEF4444))
+                                    .clickable { viewModel.openQuotaDialog() }
+                                    .testTag("free_scan_counter_badge"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$remainingDailyScans",
+                                    color = if (remainingDailyScans > 0) Color(0xFF032216) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 12.sp
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -352,39 +460,22 @@ fun ScannerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 💎 Diamond Pro Button (Violet / Purple Themed)
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFFA855F7).copy(alpha = 0.35f),
-                                        Color(0xFF7C3AED).copy(alpha = 0.20f),
-                                        Color(0xFF0F172A).copy(alpha = 0.85f)
-                                    )
-                                )
+                    // Matte Pro Upgrade Button - hidden when premium
+                    if (!isPremium) {
+                        SkeuoIconButton(
+                            onClick = { viewModel.openPaywall() },
+                            isDarkSurface = true,
+                            containerColor = Color(0xFF1F2B24),
+                            contentColor = Color(0xFFF59E0B),
+                            capSize = 40.dp,
+                            modifier = Modifier.testTag("diamond_pro_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.WorkspacePremium,
+                                contentDescription = "Upgrade to Pro",
+                                modifier = Modifier.size(20.dp)
                             )
-                            .border(
-                                width = 1.5.dp,
-                                brush = Brush.linearGradient(
-                                    listOf(Color(0xFFC084FC), Color(0xFF9333EA), Color(0xFF6B21A8))
-                                ),
-                                shape = CircleShape
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { showPremiumPaywall = true }
-                            )
-                            .testTag("diamond_pro_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "💎",
-                            fontSize = 18.sp
-                        )
+                        }
                     }
 
                     // Torch
@@ -398,20 +489,18 @@ fun ScannerScreen(
                         )
                     }
 
-                    // Gallery Scan
-                    GlassActionButton(
-                        icon = Icons.Default.PhotoLibrary,
-                        contentDescription = "Scan Image",
-                        testTag = "gallery_upload_button",
-                        onClick = { galleryImagePicker.launch("image/*") }
-                    )
-
                     // Manual Search
                     GlassActionButton(
                         icon = Icons.Default.Search,
                         contentDescription = "Manual Search",
                         testTag = "manual_input_button",
-                        onClick = { showManualInputDialog = true }
+                        onClick = {
+                            if (!viewModel.canUserScan()) {
+                                viewModel.openQuotaDialog()
+                            } else {
+                                showManualInputDialog = true
+                            }
+                        }
                     )
 
                     // Settings Page
@@ -419,7 +508,7 @@ fun ScannerScreen(
                         icon = Icons.Default.Settings,
                         contentDescription = "Settings",
                         testTag = "settings_button",
-                        onClick = { showSettingsPage = true }
+                        onClick = { viewModel.openSettings() }
                     )
                 }
             }
@@ -430,8 +519,8 @@ fun ScannerScreen(
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
-                        .background(Color(0xFF0F172A).copy(alpha = 0.85f), RoundedCornerShape(24.dp))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                        .background(Color(0xFF0F172A).copy(alpha = 0.85f), RoundedCornerShape(50))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
                         .padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -443,8 +532,25 @@ fun ScannerScreen(
                         val isSelected = (modeOption == scannerMode)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (isSelected) Color(0xFF10B981) else Color.Transparent)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (isSelected) {
+                                        Brush.verticalGradient(listOf(Color(0xFF14C88B), Color(0xFF0E9F6E)))
+                                    } else {
+                                        Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                    }
+                                )
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 0.8.dp,
+                                            color = Color.White.copy(alpha = 0.22f),
+                                            shape = RoundedCornerShape(50)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clickable {
                                     viewModel.setScannerMode(modeOption)
                                 }
@@ -453,12 +559,28 @@ fun ScannerScreen(
                         ) {
                             Text(
                                 text = label,
-                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.65f),
+                                color = if (isSelected) Color.White else Color.White.copy(alpha = 0.70f),
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.5.sp
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.3.sp
                             )
                         }
+                    }
+                }
+                if (scannerMode == ScannerMode.OCR_INGREDIENTS || selectedCategory == ProductCategory.PHARMACEUTICALS) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF0F172A).copy(alpha = 0.80f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(
+                            text = "Capture only ingredients list — avoid personal prescription labels",
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
                     }
                 }
             }
@@ -598,234 +720,160 @@ fun ScannerScreen(
         // --- ERROR DIALOG ---
         if (uiState is ScanUiState.Error) {
             val error = uiState as ScanUiState.Error
-            if (error.message.contains("limit", ignoreCase = true)) {
-                AlertDialog(
-                    onDismissRequest = { viewModel.resetState() },
-                    containerColor = Color(0xFF0F172A),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(36.dp)
-                        )
-                    },
-                    title = {
-                        Text(
-                            text = "Daily Limit Reached",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    },
-                    text = {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
+            if (!error.message.contains("limit", ignoreCase = true)) {
+                if (error.barcode != null) {
+                    com.example.ui.components.GlassDialog(
+                        onDismissRequest = { viewModel.resetState() },
+                        hasLeafBadge = true,
+                        testTag = "barcode_not_found_dialog"
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(58.dp)
+                                .clip(CircleShape)
+                                .background(com.example.ui.theme.EmeraldPrimary.copy(alpha = 0.14f))
+                                .border(1.dp, com.example.ui.theme.EmeraldPrimary.copy(alpha = 0.38f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = error.message,
-                                fontSize = 14.sp,
-                                color = Color(0xFFCBD5E1),
-                                lineHeight = 20.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
+                            Icon(
+                                imageVector = Icons.Filled.CameraAlt,
+                                contentDescription = null,
+                                tint = com.example.ui.theme.EmeraldPrimary,
+                                modifier = Modifier.size(28.dp)
                             )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Button(
-                                onClick = {
-                                    viewModel.resetState()
-                                    showPremiumPaywall = true
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("View Pro Plans & Upgrade", color = Color.Black, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            PremiumSubscriptionSection(viewModel = viewModel)
                         }
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = { viewModel.resetState() }
-                        ) {
-                            Text("Maybe Later", color = Color(0xFF94A3B8), fontWeight = FontWeight.Bold)
-                        }
-                    }
-                )
-            } else if (error.barcode != null) {
-                AlertDialog(
-                    onDismissRequest = { viewModel.resetState() },
-                    containerColor = Color(0xFF0F172A),
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = GoldLight,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    },
-                    title = {
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
                         Text(
                             text = "Product Not Found",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = 19.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Barcode: ${error.barcode}",
+                            fontSize = 12.sp,
+                            color = com.example.ui.theme.MintGreenGlow,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "This product was not found in Open Food Facts or USDA FoodData Central. For accurate verification, take a clear photo of the ingredients list on the packaging.",
+                            fontSize = 13.sp,
+                            color = Color(0xFFE2E8F0),
+                            lineHeight = 19.sp,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
-                    },
-                    text = {
-                        Column(
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // Bubbly 3D Primary Button: Scan Ingredients with Camera
+                        com.example.ui.components.Bubbly3DButton(
+                            text = "Scan Ingredients with Camera",
+                            onClick = {
+                                viewModel.resetState()
+                                val uri = createTempPhotoUri()
+                                tempPhotoUriString = uri.toString()
+                                takeIngredientsPhotoLauncher.launch(uri)
+                            },
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                            testTag = "camera_scan_ingredients_button"
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Secondary Actions: Gallery and Manual Input
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Sorry, this barcode was not found in our database. Would you like to use Shariah AI Deep Lookup to search for this product?",
-                                fontSize = 14.sp,
-                                color = Color(0xFFCBD5E1),
-                                lineHeight = 20.sp,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            Button(
+                            com.example.ui.components.FrostedGlassButton(
+                                text = "Gallery",
                                 onClick = {
-                                    val b = error.barcode
-                                    viewModel.resetState()
-                                    viewModel.analyzeBarcodeWithAi(b)
+                                    if (!viewModel.canUserScan()) {
+                                        viewModel.openQuotaDialog()
+                                    } else {
+                                        viewModel.resetState()
+                                        ingredientsGalleryPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = GoldAccent),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth().testTag("ai_deep_lookup_button")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = Color.Black,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "AI Deep Lookup",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.Black
-                                    )
-                                }
-                            }
-                            
-                            Spacer(modifier = Modifier.height(20.dp))
+                                modifier = Modifier.weight(1f),
+                                testTag = "gallery_scan_button"
+                            )
 
+                            com.example.ui.components.FrostedGlassButton(
+                                text = "Search by Name",
+                                onClick = {
+                                    if (!viewModel.canUserScan()) {
+                                        viewModel.openQuotaDialog()
+                                    } else {
+                                        viewModel.resetState()
+                                        showManualInputDialog = true
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                testTag = "manual_search_button"
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        SkeuoTextButton(
+                            onClick = {
+                                val b = error.barcode
+                                viewModel.resetState()
+                                viewModel.analyzeBarcodeWithAi(b)
+                            },
+                            isDarkSurface = true,
+                            contentColor = com.example.ui.theme.NeonLimeBright,
+                            modifier = Modifier.fillMaxWidth().testTag("ai_deep_lookup_button")
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
-                                Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFF334155)))
-                                Text(
-                                    text = "OR SCAN INGREDIENTS",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF64748B),
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    letterSpacing = 1.sp
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = com.example.ui.theme.NeonLimeBright,
+                                    modifier = Modifier.size(14.dp)
                                 )
-                                Box(modifier = Modifier.weight(1f).height(1.dp).background(Color(0xFF334155)))
-                            }
-
-                            Spacer(modifier = Modifier.height(16.dp))
-                            
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        viewModel.resetState()
-                                        val uri = createTempPhotoUri()
-                                        tempPhotoUriString = uri.toString()
-                                        takeIngredientsPhotoLauncher.launch(uri)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f).height(44.dp),
-                                    contentPadding = PaddingValues(0.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Camera", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                
-                                Button(
-                                    onClick = {
-                                        viewModel.resetState()
-                                        ingredientsGalleryPicker.launch("image/*")
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f).height(44.dp),
-                                    contentPadding = PaddingValues(0.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Gallery", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "AI Deep Search Lookup",
+                                    fontSize = 12.sp,
+                                    color = com.example.ui.theme.NeonLimeBright,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
-                    },
-                    confirmButton = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        SkeuoTextButton(
+                            onClick = { viewModel.resetState() },
+                            isDarkSurface = true,
+                            contentColor = Color(0xFFCBD5E1),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            TextButton(
-                                onClick = {
-                                    viewModel.resetState()
-                                }
-                            ) {
-                                Text("Cancel", color = Color(0xFF94A3B8), fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                            }
-                            Box(modifier = Modifier.size(1.dp, 20.dp).background(Color(0xFF334155)))
-                            TextButton(
-                                onClick = {
-                                    viewModel.resetState()
-                                    showManualInputDialog = true
-                                }
-                            ) {
-                                Text("Manual Input", color = Color(0xFF10B981), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
+                            Text(
+                                text = "Cancel",
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
-                )
-            } else {
+                } else {
                 AlertDialog(
                     onDismissRequest = { viewModel.resetState() },
                     containerColor = Color(0xFF0F172A),
@@ -876,13 +924,18 @@ fun ScannerScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Button(
+                                SkeuoButton(
                                     onClick = {
                                         viewModel.resetState()
-                                        ingredientsGalleryPicker.launch("image/*")
+                                        ingredientsGalleryPicker.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
-                                    shape = RoundedCornerShape(12.dp),
+                                    containerColor = Color(0xFF334155),
+                                    contentColor = Color.White,
+                                    shape = RoundedCornerShape(50),
+                                    depth = 2.dp,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Row(
@@ -895,15 +948,18 @@ fun ScannerScreen(
                                     }
                                 }
 
-                                Button(
+                                SkeuoButton(
                                     onClick = {
                                         viewModel.resetState()
                                         val uri = createTempPhotoUri()
                                         tempPhotoUriString = uri.toString()
                                         takeIngredientsPhotoLauncher.launch(uri)
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                                    shape = RoundedCornerShape(12.dp),
+                                    containerColor = Color(0xFF10B981),
+                                    contentColor = Color.White,
+                                    shape = RoundedCornerShape(50),
+                                    depth = 2.dp,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Row(
@@ -916,13 +972,15 @@ fun ScannerScreen(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            TextButton(
+                            SkeuoTextButton(
                                 onClick = { viewModel.resetState() },
+                                isDarkSurface = true,
+                                contentColor = Color(0xFFCBD5E1),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Cancel", color = Color(0xFF94A3B8), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Cancel", color = Color(0xFFCBD5E1), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             }
                         }
                     },
@@ -930,6 +988,7 @@ fun ScannerScreen(
                 )
             }
         }
+    }
 
         // --- MANUAL SEARCH DIALOG ---
         if (showManualInputDialog) {
@@ -995,7 +1054,11 @@ fun ScannerScreen(
                                 keyboardActions = KeyboardActions(onSearch = {
                                     if (manualInputBarcode.isNotBlank()) {
                                         showManualInputDialog = false
-                                        viewModel.analyzeBarcode(manualInputBarcode)
+                                        if (!viewModel.canUserScan()) {
+                                            viewModel.openQuotaDialog()
+                                        } else {
+                                            viewModel.analyzeBarcode(manualInputBarcode)
+                                        }
                                     }
                                 }),
                                 shape = RoundedCornerShape(12.dp),
@@ -1030,8 +1093,13 @@ fun ScannerScreen(
                     }
                 },
                 confirmButton = {
-                    Button(
+                    SkeuoButton(
                         onClick = {
+                            if (!viewModel.canUserScan()) {
+                                showManualInputDialog = false
+                                viewModel.openQuotaDialog()
+                                return@SkeuoButton
+                            }
                             showManualInputDialog = false
                             if (selectedTab == 0 && manualInputBarcode.isNotBlank()) {
                                 viewModel.analyzeBarcode(manualInputBarcode)
@@ -1039,23 +1107,30 @@ fun ScannerScreen(
                                 viewModel.analyzeRawManualIngredients(manualInputIngredients)
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                        shape = RoundedCornerShape(12.dp),
+                        containerColor = Color(0xFF10B981),
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(50),
+                        depth = 2.dp,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                         modifier = Modifier.testTag("submit_manual_search")
                     ) {
                         Text("Analyze Now", fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showManualInputDialog = false }) {
-                        Text("Cancel", color = Color(0xFF94A3B8))
+                    SkeuoTextButton(
+                        onClick = { showManualInputDialog = false },
+                        isDarkSurface = true,
+                        contentColor = Color(0xFFCBD5E1)
+                    ) {
+                        Text("Cancel", color = Color(0xFFCBD5E1))
                     }
                 }
             )
         }
 
         // --- FULL-PAGE PREFERENCES & SETTINGS ---
-        if (showSettingsPage) {
+        if (false) {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = Color(0xFF0F172A)
@@ -1072,16 +1147,16 @@ fun ScannerScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = { showSettingsPage = false },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(Color(0xFF1E293B), CircleShape)
+                        SkeuoIconButton(
+                            onClick = { viewModel.closeSettings() },
+                            isDarkSurface = true,
+                            containerColor = Color(0xFF1E293B),
+                            contentColor = Color.White,
+                            capSize = 40.dp
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ArrowBack,
                                 contentDescription = "Back",
-                                tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -1103,21 +1178,25 @@ fun ScannerScreen(
                             .padding(horizontal = 20.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
-                        // Premium subscription section banner
+                        // Premium Subscription Compact Banner
+                        val isPremiumUser by viewModel.isPremium.collectAsStateWithLifecycle()
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF1E293B),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+                            color = if (isPremiumUser) Color(0xFF064E3B).copy(alpha = 0.4f) else Color(0xFF1E293B),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (isPremiumUser) Color(0xFF10B981).copy(alpha = 0.6f) else Color(0xFFF59E0B).copy(alpha = 0.5f)
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .clickable {
-                                    showSettingsPage = false
-                                    showPremiumPaywall = true
+                                    viewModel.closeSettings()
+                                    viewModel.openPaywall()
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -1127,23 +1206,49 @@ fun ScannerScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(40.dp)
-                                            .background(Color(0xFFF59E0B).copy(alpha = 0.18f), CircleShape),
+                                            .size(38.dp)
+                                            .background(
+                                                if (isPremiumUser) Color(0xFF10B981).copy(alpha = 0.16f) else Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                                CircleShape
+                                            )
+                                            .border(
+                                                1.dp,
+                                                if (isPremiumUser) Color(0xFF10B981).copy(alpha = 0.4f) else Color(0xFFF59E0B).copy(alpha = 0.4f),
+                                                CircleShape
+                                            ),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text("👑", fontSize = 20.sp)
+                                        Icon(
+                                            imageVector = if (isPremiumUser) Icons.Outlined.CheckCircle else Icons.Outlined.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = if (isPremiumUser) Color(0xFF34D399) else Color(0xFFFBBF24),
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                     Column {
-                                        Text("HalalScan Pro Paywall", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                        Text("Unlock unlimited scans & OCR", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                                        Text(
+                                            text = if (isPremiumUser) "HalalScan Pro Active" else "Upgrade to HalalScan Pro",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = if (isPremiumUser) "Unlimited scans & priority AI active" else "Unlimited scans, fast OCR & Shariah AI",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 11.sp
+                                        )
                                     }
                                 }
-                                Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(18.dp).graphicsLayer(rotationZ = 180f))
+                                Icon(
+                                    imageVector = Icons.Default.ArrowBack,
+                                    contentDescription = null,
+                                    tint = if (isPremiumUser) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer(rotationZ = 180f)
+                                )
                             }
                         }
-
-                        // Detailed inline subscription section
-                        PremiumSubscriptionSection(viewModel = viewModel)
 
                         // Preferences Switch Card
                         Card(
@@ -1243,13 +1348,17 @@ fun ScannerScreen(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_SUBJECT, "Halal Scan App")
-                                                val shareText = "Scan and verify food ingredients instantly with the Halal Scan app. Download it now: https://play.google.com/store/apps/details?id=${context.packageName}"
-                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                            try {
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_SUBJECT, "Halal Scan App")
+                                                    val shareText = "Scan and verify food ingredients instantly with the Halal Scan app. Download it now: https://play.google.com/store/apps/details?id=${context.packageName}"
+                                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                                }
+                                                context.startActivity(Intent.createChooser(shareIntent, "Share App via"))
+                                            } catch (e: Exception) {
+                                                android.util.Log.w("ScannerScreen", "Cannot open share chooser: ${e.message}")
                                             }
-                                            context.startActivity(Intent.createChooser(shareIntent, "Share App via"))
                                         }
                                         .padding(vertical = 12.dp, horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1304,9 +1413,13 @@ fun ScannerScreen(
                                             try {
                                                 context.startActivity(rateIntent)
                                             } catch (e: Exception) {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}"))
-                                                )
+                                                try {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${context.packageName}")).apply {
+                                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                } catch (ignored: Exception) {}
                                             }
                                         }
                                         .padding(vertical = 12.dp, horizontal = 12.dp),
@@ -1351,6 +1464,7 @@ fun ScannerScreen(
                                 )
 
                                 // Contact Support Row
+                                val supportEmail = context.getString(com.example.R.string.support_email)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1358,12 +1472,12 @@ fun ScannerScreen(
                                         .clickable {
                                             val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
                                                 data = Uri.parse("mailto:")
-                                                putExtra(Intent.EXTRA_EMAIL, arrayOf("rashidhalimur47@gmail.com"))
+                                                putExtra(Intent.EXTRA_EMAIL, arrayOf(supportEmail))
                                                 putExtra(Intent.EXTRA_SUBJECT, "Support: Halal Scan Android App")
                                             }
                                             try {
                                                 context.startActivity(Intent.createChooser(emailIntent, "Send Email"))
-                                            } catch (e: Exception) {}
+                                            } catch (_: Exception) {}
                                         }
                                         .padding(vertical = 12.dp, horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1390,7 +1504,7 @@ fun ScannerScreen(
                                             color = Color.White
                                         )
                                         Text(
-                                            text = "rashidhalimur47@gmail.com",
+                                            text = supportEmail,
                                             fontSize = 10.sp,
                                             color = Color(0xFF94A3B8)
                                         )
@@ -1412,8 +1526,14 @@ fun ScannerScreen(
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            val privacyIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://halalscanzafrox.netlify.app/"))
-                                            context.startActivity(privacyIntent)
+                                            try {
+                                                val privacyIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://halalscanzafrox.netlify.app/")).apply {
+                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                                context.startActivity(privacyIntent)
+                                            } catch (e: Exception) {
+                                                android.util.Log.w("ScannerScreen", "Cannot open privacy policy: ${e.message}")
+                                            }
                                         }
                                         .padding(vertical = 12.dp, horizontal = 12.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1454,14 +1574,6 @@ fun ScannerScreen(
                 }
             }
         }
-
-        // --- FULL-PAGE PREMIUM PAYWALL OVERLAY ---
-        if (showPremiumPaywall) {
-            PremiumPaywallScreen(
-                viewModel = viewModel,
-                onClose = { showPremiumPaywall = false }
-            )
-        }
     }
 }
 
@@ -1474,28 +1586,17 @@ private fun GlassActionButton(
     testTag: String? = null,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(42.dp)
-            .clip(CircleShape)
-            .background(if (isActive) activeTint.copy(alpha = 0.22f) else Color(0xFF0F172A).copy(alpha = 0.82f))
-            .border(
-                width = 1.dp,
-                color = if (isActive) activeTint else Color.White.copy(alpha = 0.16f),
-                shape = CircleShape
-            )
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            )
-            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
-        contentAlignment = Alignment.Center
+    SkeuoIconButton(
+        onClick = onClick,
+        isDarkSurface = true,
+        containerColor = if (isActive) activeTint else Color(0xFF1B2A38),
+        contentColor = if (isActive) Color(0xFF1E1402) else Color.White,
+        capSize = 40.dp,
+        modifier = Modifier.then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (isActive) activeTint else Color.White,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -1509,37 +1610,41 @@ private fun ModernSegmentChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val chipModifier = if (isSelected) {
-        modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                brush = Brush.horizontalGradient(
-                    listOf(Color(0xFF059669), Color(0xFF10B981))
-                )
-            )
-    } else {
-        modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color.Transparent)
-    }
-
-    Box(
-        modifier = chipModifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+    if (isSelected) {
+        SkeuoButton(
+            onClick = onClick,
+            containerColor = Color(0xFF10B981),
+            contentColor = Color.White,
+            shape = RoundedCornerShape(50),
+            depth = 1.5.dp,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            modifier = modifier
         ) {
             Text(text = icon, fontSize = 12.sp)
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = title,
                 fontSize = 11.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) Color.White else Color(0xFF94A3B8)
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+        }
+    } else {
+        SkeuoTextButton(
+            onClick = onClick,
+            isDarkSurface = true,
+            contentColor = Color(0xFFCBD5E1),
+            shape = RoundedCornerShape(50),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+            modifier = modifier
+        ) {
+            Text(text = icon, fontSize = 12.sp)
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = title,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFFCBD5E1)
             )
         }
     }
@@ -1551,19 +1656,17 @@ private fun ModernZoomButton(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(if (isSelected) Color(0xFF10B981) else Color.Transparent)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
+    SkeuoIconButton(
+        onClick = onClick,
+        isDarkSurface = true,
+        containerColor = if (isSelected) Color(0xFF10B981) else Color(0xFF1E293B),
+        contentColor = if (isSelected) Color.White else Color(0xFFCBD5E1),
+        capSize = 36.dp
     ) {
         Text(
             text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isSelected) Color.White else Color(0xFF94A3B8)
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }
@@ -1608,64 +1711,56 @@ private fun ModernQuickResultCard(
         else -> Brush.verticalGradient(listOf(Color(0xFF131D31), Color(0xFF080C14)))
     }
 
-    val buttonGradient = when (result.overallStatus) {
-        IngredientStatus.HALAL -> Brush.horizontalGradient(listOf(Color(0xFF047857), Color(0xFF10B981)))
-        IngredientStatus.HARAM -> Brush.horizontalGradient(listOf(Color(0xFFB91C1C), Color(0xFFEF4444)))
-        IngredientStatus.MASHBUH -> Brush.horizontalGradient(listOf(Color(0xFFD97706), Color(0xFFF59E0B)))
-        else -> Brush.horizontalGradient(listOf(Color(0xFF475569), Color(0xFF64748B)))
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = Color.Transparent,
-        border = androidx.compose.foundation.BorderStroke(1.2.dp, statusColor.copy(alpha = 0.6f)),
-        shadowElevation = 16.dp,
-        modifier = Modifier.fillMaxWidth()
+    com.example.ui.components.GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 24.dp,
+        hasLeafBadge = (result.overallStatus == IngredientStatus.HALAL),
+        backgroundBrush = cardGradient,
+        testTag = "quick_result_card"
     ) {
         Column(
-            modifier = Modifier
-                .background(cardGradient)
-                .padding(16.dp)
+            modifier = Modifier.padding(18.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Status Header Pill
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(50),
                     color = statusBg,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.3f))
+                    border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.40f))
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
                         Icon(
                             imageVector = statusIcon,
                             contentDescription = null,
                             tint = statusColor,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = statusText,
                             color = statusColor,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
 
-                IconButton(
+                SkeuoIconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(24.dp)
+                    isDarkSurface = true,
+                    containerColor = Color(0xFF16242E),
+                    contentColor = Color.White.copy(alpha = 0.85f),
+                    capSize = 32.dp
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Dismiss",
-                        tint = Color(0xFF94A3B8),
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1676,8 +1771,8 @@ private fun ModernQuickResultCard(
             Text(
                 text = result.productName,
                 color = Color.White,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1685,7 +1780,7 @@ private fun ModernQuickResultCard(
             if (!result.brand.isNullOrBlank()) {
                 Text(
                     text = "Brand: ${result.brand}",
-                    color = Color(0xFF94A3B8),
+                    color = com.example.ui.theme.MintGreenGlow,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -1695,34 +1790,31 @@ private fun ModernQuickResultCard(
 
             Text(
                 text = result.statusSummary,
-                color = Color(0xFFCBD5E1),
+                color = Color.White.copy(alpha = 0.85f),
                 fontSize = 12.sp,
-                maxLines = 5,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 16.sp
+                lineHeight = 17.sp
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Premium Custom Gradient CTA Button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(buttonGradient)
-                    .clickable { onViewFullDetails() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "View Full Report & Fiqh",
-                    color = Color.White,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // 3D Bubbly Action Button
+            com.example.ui.components.Bubbly3DButton(
+                text = "View Full Details",
+                onClick = onViewFullDetails,
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = "View Details",
+                        tint = Color(0xFF032211),
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                buttonHeight = 48.dp,
+                testTag = "view_details_button"
+            )
         }
     }
 }
@@ -1732,111 +1824,22 @@ private data class Tuple4<A, B, C, D>(val first: A, val second: B, val third: C,
 
 @Composable
 private fun FloatingIslamicParticles() {
-    val isDark = isSystemInDarkTheme()
     val primaryColor = MaterialTheme.colorScheme.primary
-    val accentColor = MaterialTheme.colorScheme.secondary
-    
-    val transition = rememberInfiniteTransition(label = "bokeh_particles")
-    val p1X by transition.animateFloat(
-        initialValue = 0.1f, targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(tween(14000, easing = LinearEasing), RepeatMode.Reverse), label = "p1X"
-    )
-    val p1Y by transition.animateFloat(
-        initialValue = 0.8f, targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Reverse), label = "p1Y"
-    )
-    val p2X by transition.animateFloat(
-        initialValue = 0.8f, targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(tween(18000, easing = LinearEasing), RepeatMode.Reverse), label = "p2X"
-    )
-    val p2Y by transition.animateFloat(
-        initialValue = 0.9f, targetValue = 0.1f,
-        animationSpec = infiniteRepeatable(tween(15000, easing = LinearEasing), RepeatMode.Reverse), label = "p2Y"
-    )
-    val p3X by transition.animateFloat(
-        initialValue = 0.3f, targetValue = 0.7f,
-        animationSpec = infiniteRepeatable(tween(22000, easing = LinearEasing), RepeatMode.Reverse), label = "p3X"
-    )
-    val p3Y by transition.animateFloat(
-        initialValue = 0.1f, targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(tween(20000, easing = LinearEasing), RepeatMode.Reverse), label = "p3Y"
-    )
-    val particleAlpha by transition.animateFloat(
-        initialValue = if (isDark) 0.12f else 0.05f,
-        targetValue = if (isDark) 0.35f else 0.14f,
-        animationSpec = infiniteRepeatable(tween(3000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "alpha"
-    )
-
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
+        val center = Offset(size.width * 0.5f, size.height * 0.34f)
+        // Subtle architectural concentric rings instead of drifting cartoon bokeh circles
         drawCircle(
-            color = primaryColor.copy(alpha = particleAlpha),
-            radius = 65.dp.toPx(),
-            center = Offset(w * p1X, h * p1Y)
-        )
-        drawCircle(
-            color = accentColor.copy(alpha = particleAlpha * 0.8f),
-            radius = 45.dp.toPx(),
-            center = Offset(w * p2X, h * p2Y)
+            color = primaryColor.copy(alpha = 0.06f),
+            radius = 120.dp.toPx(),
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
         )
         drawCircle(
-            color = primaryColor.copy(alpha = particleAlpha * 0.7f),
-            radius = 80.dp.toPx(),
-            center = Offset(w * p3X, h * p3Y)
+            color = primaryColor.copy(alpha = 0.04f),
+            radius = 175.dp.toPx(),
+            center = center,
+            style = Stroke(width = 1.dp.toPx())
         )
-    }
-}
-
-@Composable
-private fun StatDashboardRow() {
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
-    val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-    
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val stats = listOf(
-            Triple("1,400+", "Verified Registry", primaryColor),
-            Triple("450+", "E-Numbers", secondaryColor),
-            Triple("99.9%", "AI Reliability", primaryColor)
-        )
-        stats.forEachIndexed { index, (value, label, color) ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = value,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Black,
-                    color = color,
-                    letterSpacing = 0.5.sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = label,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = onSurfaceVariantColor.copy(alpha = 0.8f),
-                    textAlign = TextAlign.Center
-                )
-            }
-            if (index < stats.size - 1) {
-                // Elegant, ultra-thin vertical divider
-                Box(
-                    modifier = Modifier
-                        .height(28.dp)
-                        .width(1.dp)
-                        .background(onSurfaceVariantColor.copy(alpha = 0.15f))
-                )
-            }
-        }
     }
 }
 
@@ -1852,9 +1855,8 @@ private fun CameraPermissionRequestView(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
     ) {
-        // Floating bokeh circular particles background (adaptive to light/dark)
         FloatingIslamicParticles()
 
         Column(
@@ -1869,29 +1871,29 @@ private fun CameraPermissionRequestView(
 
             Box(
                 modifier = Modifier
-                    .size(90.dp)
+                    .size(84.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .border(2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.42f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.QrCodeScanner,
                     contentDescription = "Camera Permission",
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(40.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             Text(
                 text = "Smart Halal Scanner",
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Black,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 textAlign = TextAlign.Center,
-                letterSpacing = 0.5.sp
+                letterSpacing = (-0.2).sp
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1901,17 +1903,12 @@ private fun CameraPermissionRequestView(
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                lineHeight = 22.sp
+                lineHeight = 21.sp
             )
 
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(30.dp))
 
-            // Glassmorphic interactive stats dashboard placed elegantly in the middle as trust hook
-            StatDashboardRow()
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            Button(
+            SkeuoButton(
                 onClick = {
                     if (isPermissionGranted) {
                         onStartScannerClick()
@@ -1919,11 +1916,13 @@ private fun CameraPermissionRequestView(
                         onRequestPermission()
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                shape = RoundedCornerShape(14.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(50),
+                depth = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("request_camera_permission_button")
             ) {
                 Icon(
@@ -1934,25 +1933,25 @@ private fun CameraPermissionRequestView(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isPermissionGranted) "🚀 Start Camera Scan" else "Enable Camera Access",
+                    text = if (isPermissionGranted) "Start Camera Scan" else "Enable Camera Access",
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimary
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Button(
+            SkeuoOutlinedButton(
                 onClick = onGalleryPickClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                ),
-                shape = RoundedCornerShape(14.dp),
+                baseColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(50),
+                depth = 1.5.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                    .height(54.dp)
                     .testTag("upload_gallery_permission_view")
             ) {
                 Icon(
@@ -1970,10 +1969,12 @@ private fun CameraPermissionRequestView(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            TextButton(
+            SkeuoTextButton(
                 onClick = onManualInputClick,
+                contentColor = MaterialTheme.colorScheme.secondary,
+                shape = RoundedCornerShape(50),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -2112,321 +2113,6 @@ fun ShariahScanlightLoader(modifier: Modifier = Modifier) {
                 topLeft = Offset(0f, if (scanlineOffset > 0) y - 12.dp.toPx() else y),
                 size = androidx.compose.ui.geometry.Size(width, 12.dp.toPx())
             )
-        }
-    }
-}
-
-@Composable
-fun PremiumSubscriptionSection(
-    viewModel: ScanViewModel,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    val activity = remember(context) { context as? android.app.Activity }
-    val isPremium by viewModel.isPremium.collectAsStateWithLifecycle()
-    val subscriptionDetails by viewModel.billingRepository.subscriptionDetails.collectAsStateWithLifecycle()
-    val billingError by viewModel.billingRepository.billingErrorMessage.collectAsStateWithLifecycle()
-
-    val monthlyProduct = subscriptionDetails.firstOrNull { it.productId == com.example.data.repository.BillingRepository.SUB_MONTHLY }
-    val yearlyProduct = subscriptionDetails.firstOrNull { it.productId == com.example.data.repository.BillingRepository.SUB_YEARLY }
-    val proProduct = subscriptionDetails.firstOrNull { it.productId == com.example.data.repository.BillingRepository.SUB_PRO }
-
-    val monthlyPrice = monthlyProduct?.subscriptionOfferDetails?.firstOrNull()
-        ?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice
-    val yearlyPrice = yearlyProduct?.subscriptionOfferDetails?.firstOrNull()
-        ?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice
-
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E2F)),
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                width = 2.dp,
-                brush = androidx.compose.ui.graphics.Brush.linearGradient(
-                    colors = listOf(Color(0xFFE2E8F0), Color(0xFF10B981), Color(0xFFF59E0B))
-                ),
-                shape = RoundedCornerShape(20.dp)
-            )
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = Color(0xFFF59E0B),
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "HALAL SCAN PRO",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 18.sp,
-                    color = Color.White,
-                    letterSpacing = 1.5.sp
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = if (isPremium) {
-                    "★ Pro Membership Active ★"
-                } else {
-                    "Support pure, ad-free halal integrity with unlimited scans!"
-                },
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF10B981)
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Benefit List
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Unlimited Shariah AI Deep Scans (No 3/day limits)", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Super-fast OCR Packaging Ingredient Analyzer", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(imageVector = Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF10B981), modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Priority API speed & real-time updates", color = Color(0xFFCBD5E1), fontSize = 12.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            if (isPremium) {
-                Text(
-                    text = "You are a HalalScan Pro subscriber! Enjoy unlimited scans.",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = { viewModel.billingRepository.queryPurchases() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Restore/Check Purchase", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                billingError?.let {
-                    Text(
-                        text = it,
-                        color = Color(0xFFEF4444),
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                }
-
-                // If separate monthly and yearly products are configured in Play Console
-                if (monthlyProduct != null || yearlyProduct != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        // Monthly Option
-                        Button(
-                            onClick = {
-                                if (activity != null && monthlyProduct != null) {
-                                    viewModel.billingRepository.launchBillingFlow(activity, monthlyProduct)
-                                } else {
-                                    viewModel.billingRepository.querySubscriptionProducts()
-                                    viewModel.billingRepository.setBillingError("Google Play Store product details are loading. Please try again.")
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                Text("Monthly", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text(
-                                    text = monthlyPrice ?: "Fetching...",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.9f)
-                                )
-                            }
-                        }
-
-                        // Yearly Option
-                        Button(
-                            onClick = {
-                                if (activity != null && yearlyProduct != null) {
-                                    viewModel.billingRepository.launchBillingFlow(activity, yearlyProduct)
-                                } else {
-                                    viewModel.billingRepository.querySubscriptionProducts()
-                                    viewModel.billingRepository.setBillingError("Connecting to Google Play Store...")
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                Text("Yearly", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Text(
-                                    text = yearlyPrice ?: "Fetching...",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color.White.copy(alpha = 0.9f)
-                                )
-                            }
-                        }
-                    }
-                } else if (proProduct != null) {
-                    // Single pro subscription with dynamic base plans
-                    val proOffers = proProduct.subscriptionOfferDetails ?: emptyList()
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        if (proOffers.isNotEmpty()) {
-                            proOffers.forEach { offer ->
-                                val phase = offer.pricingPhases.pricingPhaseList.firstOrNull()
-                                val formattedPrice = phase?.formattedPrice ?: "Subscribe"
-                                val billingPeriod = when {
-                                    phase?.billingPeriod?.contains("M") == true -> " (Monthly)"
-                                    phase?.billingPeriod?.contains("Y") == true -> " (Yearly)"
-                                    else -> ""
-                                }
-
-                                Button(
-                                    onClick = {
-                                        if (activity != null) {
-                                            viewModel.billingRepository.launchBillingFlow(activity, proProduct, offer.offerToken)
-                                        } else {
-                                            viewModel.billingRepository.setBillingError("Unable to open Google Play payment dialog.")
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Upgrade to Pro: $formattedPrice$billingPeriod",
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                    }
-                                }
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    if (activity != null) {
-                                        viewModel.billingRepository.launchBillingFlow(activity, proProduct)
-                                    } else {
-                                        viewModel.billingRepository.setBillingError("Unable to open Google Play payment dialog.")
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Upgrade to HalalScan Pro",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    // When loading or default state
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                viewModel.billingRepository.querySubscriptionProducts()
-                                viewModel.billingRepository.setBillingError("Connecting to Google Play Store. Please ensure you are connected to the internet.")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                Text("Monthly Pro", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Subscribe", fontSize = 11.sp)
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                viewModel.billingRepository.querySubscriptionProducts()
-                                viewModel.billingRepository.setBillingError("Connecting to Google Play Store. Please ensure you are connected to the internet.")
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            ) {
-                                Text("Yearly Pro", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Subscribe", fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-                
-                Spacer(modifier = Modifier.height(12.dp))
-                
-                TextButton(
-                    onClick = { viewModel.billingRepository.queryPurchases() }
-                ) {
-                    Text("Restore Existing Subscription", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                }
-            }
         }
     }
 }

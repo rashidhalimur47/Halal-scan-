@@ -7,22 +7,52 @@ import com.example.data.local.entity.SavedItemEntity
 import com.example.data.local.entity.ScanRecordEntity
 import com.example.data.local.entity.ShoppingItemEntity
 import com.example.data.remote.NetworkClient
+import com.example.data.remote.BarcodeWaterfallService
 import com.example.domain.HalalAnalysisEngine
 import com.example.model.ECode
 import com.example.model.ProductAnalysisResult
 import com.example.model.ProductCategory
 import com.example.model.UserProfile
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 class HalalRepository(
     private val context: android.content.Context,
-    private val database: HalalDatabase
+    private val database: HalalDatabase,
+    private val isOnlineOverride: (() -> Boolean)? = null
 ) {
+    companion object {
+        internal fun resolveAiProductVerdict(
+            aiStatusRaw: String?,
+            localStatus: com.example.model.IngredientStatus,
+            isFood: Boolean = true
+        ): com.example.model.IngredientStatus {
+            val parsedAi = when (aiStatusRaw?.trim()?.uppercase(Locale.ROOT)) {
+                "HARAM" -> com.example.model.IngredientStatus.HARAM
+                "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
+                "HALAL" -> if (isFood) com.example.model.IngredientStatus.HALAL else com.example.model.IngredientStatus.UNKNOWN
+                else -> com.example.model.IngredientStatus.UNKNOWN
+            }
+            return when {
+                localStatus == com.example.model.IngredientStatus.HARAM ||
+                    parsedAi == com.example.model.IngredientStatus.HARAM -> com.example.model.IngredientStatus.HARAM
+                localStatus == com.example.model.IngredientStatus.MASHBUH ||
+                    parsedAi == com.example.model.IngredientStatus.MASHBUH -> com.example.model.IngredientStatus.MASHBUH
+                localStatus == com.example.model.IngredientStatus.UNKNOWN -> parsedAi
+                else -> if (parsedAi == com.example.model.IngredientStatus.UNKNOWN) {
+                    com.example.model.IngredientStatus.UNKNOWN
+                } else {
+                    localStatus
+                }
+            }
+        }
+    }
     private val eCodeDao = database.eCodeDao()
     private val scanHistoryDao = database.scanHistoryDao()
     private val savedItemDao = database.savedItemDao()
@@ -38,6 +68,7 @@ class HalalRepository(
     }
 
     private fun isOnline(): Boolean {
+        isOnlineOverride?.let { return it() }
         val connectivityManager = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
         if (connectivityManager != null) {
             val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
@@ -101,204 +132,158 @@ class HalalRepository(
         category: ProductCategory = ProductCategory.FOOD,
         scanMode: String = "BARCODE"
     ): Result<ProductAnalysisResult> = withContext(Dispatchers.IO) {
-        if (!isOnline()) {
-            return@withContext Result.failure(
-                Exception("An active internet connection is required for accurate AI analysis. Please enable your internet connection and try again.")
-            )
-        }
-
         val cleanBarcode = barcode.trim()
 
-        // 1. Check Offline Verified Product Catalog (Instant, High Precision & Fiqh-Verified)
+        // 1. Check Offline Verified Product Catalog first (works 100% offline with live UserProfile allergen/lifestyle checks)
         val offlineMatch = com.example.data.local.OfflineProductDatabase.findByBarcode(cleanBarcode)
         if (offlineMatch != null) {
-            val result = com.example.data.local.OfflineProductDatabase.toProductAnalysisResult(offlineMatch, scanMode)
+            val result = com.example.data.local.OfflineProductDatabase.toProductAnalysisResult(
+                product = offlineMatch,
+                scanMode = scanMode,
+                userProfile = userProfile
+            )
             saveScanHistory(result)
             return@withContext Result.success(result)
         }
 
-        // 1.5. Check Local History Cache (Zero API/AI requests for repeated scans!)
+        // 2. Check Local History Cache before requiring network, re-running analysis with current UserProfile & preserved certification
+        val online = isOnline()
         val localCachedRecord = scanHistoryDao.getByBarcode(cleanBarcode)
-        if (localCachedRecord != null) {
-            val result = localCachedRecord.toDomain().copy(scanMode = scanMode, scanTimestamp = System.currentTimeMillis())
-            return@withContext Result.success(result)
+        if (localCachedRecord != null && localCachedRecord.rawIngredientsText.isNotBlank()) {
+            val isFresh = (System.currentTimeMillis() - localCachedRecord.scanTimestamp) < (7L * 24 * 60 * 60 * 1000L)
+            if (isFresh || !online || userProfile.offlinePriority) {
+                val engine = HalalAnalysisEngine(cachedECodesMap)
+                val refreshedResult = engine.analyze(
+                    rawText = localCachedRecord.rawIngredientsText,
+                    barcode = cleanBarcode,
+                    productName = localCachedRecord.productName,
+                    brand = localCachedRecord.brand,
+                    imageUrl = localCachedRecord.imageUrl,
+                    userProfile = userProfile,
+                    scanMode = scanMode,
+                    category = category,
+                    isCertifiedHalal = localCachedRecord.isCertifiedHalal,
+                    certifierName = localCachedRecord.certifierBadge
+                ).copy(
+                    scanTimestamp = System.currentTimeMillis()
+                )
+                return@withContext Result.success(refreshedResult)
+            }
         }
 
-        // 2. Fetch from Open Food Facts API
-        var apiResult: Result<ProductAnalysisResult>? = null
-        try {
-            var response = NetworkClient.api.getProductByBarcode(cleanBarcode)
-            if (!response.isSuccessful || response.body()?.product == null) {
-                // Try alternate format (e.g., UPC-A to EAN-13 or vice versa)
-                val alternateBarcode = if (cleanBarcode.length == 12) {
-                    "0$cleanBarcode"
-                } else if (cleanBarcode.length == 13 && cleanBarcode.startsWith("0")) {
-                    cleanBarcode.substring(1)
-                } else null
-
-                if (alternateBarcode != null) {
-                    val altResponse = NetworkClient.api.getProductByBarcode(alternateBarcode)
-                    if (altResponse.isSuccessful && altResponse.body()?.product != null) {
-                        response = altResponse
-                    }
-                }
-            }
-
-            if (response.isSuccessful && response.body() != null) {
-                val body = response.body()!!
-                val p = body.product
-                if (p != null) {
-                    val productName = p.productNameEn ?: p.productName ?: p.genericNameEn ?: p.genericName ?: "Product ($cleanBarcode)"
-                    val brand = p.brands
-                    val rawIngredients = listOfNotNull(
-                        p.ingredientsTextEn,
-                        p.ingredientsText,
-                        p.ingredientsTextFr,
-                        p.ingredientsTextDe,
-                        p.ingredientsTextAr
-                    ).firstOrNull { it.isNotBlank() } ?: ""
-                    val imageUrl = p.imageFrontUrl ?: p.imageUrl
-
-                    val additives = p.additivesTags?.joinToString(" ") { it.replace("en:", "") } ?: ""
-                    val combinedText = "$rawIngredients $additives".trim()
-
-                    // Check labels for Halal or Vegan certification
-                    val labelsText = listOfNotNull(
-                        p.labels,
-                        p.labelsTags?.joinToString(" ")
-                    ).joinToString(" ").lowercase()
-
-                    val isHalalCertified = labelsText.contains("halal") ||
-                        labelsText.contains("jakim") ||
-                        labelsText.contains("ifanca") ||
-                        labelsText.contains("mui") ||
-                        labelsText.contains("bpjph") ||
-                        labelsText.contains("sanha") ||
-                        labelsText.contains("hmc")
-
-                    val isVeganCertified = labelsText.contains("vegan") ||
-                        labelsText.contains("vegetarian") ||
-                        labelsText.contains("plant-based")
-
-                    val certifier = if (isHalalCertified) {
-                        if (labelsText.contains("jakim")) "JAKIM Malaysia Certified"
-                        else if (labelsText.contains("ifanca")) "IFANCA USA Certified"
-                        else if (labelsText.contains("mui") || labelsText.contains("bpjph")) "MUI / BPJPH Indonesia Certified"
-                        else if (labelsText.contains("hmc")) "HMC UK Certified"
-                        else if (labelsText.contains("sanha")) "SANHA South Africa Certified"
-                        else "Halal Certified (Open Food Facts Labels)"
-                    } else if (isVeganCertified) {
-                        "Certified Vegan / Vegetarian"
-                    } else null
-
-                    val engine = HalalAnalysisEngine(cachedECodesMap)
-                    var result = engine.analyze(
-                        rawText = if (combinedText.isNotBlank()) combinedText else productName,
-                        barcode = cleanBarcode,
-                        productName = productName,
-                        brand = brand,
-                        imageUrl = imageUrl,
-                        userProfile = userProfile,
-                        scanMode = scanMode,
-                        category = category,
-                        isCertifiedHalal = isHalalCertified,
-                        isCertifiedVegan = isVeganCertified,
-                        certifierName = certifier
-                    )
-
-                    // Step 2: Automated Live AI Barcode Lookup Fallback if ingredients list is empty or classified as UNKNOWN
-                    val isPlaceholderName = productName.startsWith("Product (") || productName.equals("Unknown", ignoreCase = true)
-                    var aiSucceeded = false
-
-                    if ((combinedText.isBlank() || result.overallStatus == com.example.model.IngredientStatus.UNKNOWN) && !isHalalCertified && !isVeganCertified) {
-                        if (isPlaceholderName) {
-                            return@withContext Result.failure(
-                                Exception("We do not know whether this product is Halal, Haram, or Mashbuh. No ingredients were found in the database and the correct product name could not be identified. To be 100% safe, please capture a clear photo of the ingredients list on the packaging instead.")
-                            )
-                        } else {
-                            try {
-                                Log.d("HalalRepository", "Product ingredients are blank but has valid name: $productName. Initiating automated AI lookup fallback.")
-                                val aiResult = analyzeBarcodeWithAi(
-                                    barcode = cleanBarcode,
-                                    userProfile = userProfile,
-                                    category = category,
-                                    productName = productName,
-                                    brand = brand
-                                )
-                                if (aiResult != null && !aiResult.productName.startsWith("Product (") && !aiResult.productName.equals("Unknown", ignoreCase = true)) {
-                                    result = aiResult
-                                    aiSucceeded = true
-                                } else {
-                                    return@withContext Result.failure(
-                                        Exception("We do not know whether this product is Halal, Haram, or Mashbuh. The AI could not recognize this specific product or brand. To be 100% safe, please capture a clear photo of the ingredients list on the packaging instead.")
-                                    )
-                                }
-                            } catch (e: Exception) {
-                                Log.e("HalalRepository", "Automated AI barcode lookup fallback failed", e)
-                                return@withContext Result.failure(
-                                    Exception("We do not know whether this product is Halal, Haram, or Mashbuh. The AI could not recognize this specific product or brand. To be 100% safe, please capture a clear photo of the ingredients list on the packaging instead.")
-                                )
-                            }
-                        }
-                    }
-
-                    // Strict protection: If ingredients list is empty AND the product is not Halal/Vegan certified AND we didn't succeed with AI lookup,
-                    // DO NOT declare the product Halal based on local analysis of a blank ingredients list/placeholder name!
-                    if (combinedText.isBlank() && !isHalalCertified && !isVeganCertified && !aiSucceeded) {
-                        return@withContext Result.failure(
-                            Exception("We do not know whether this product is Halal, Haram, or Mashbuh. Please capture a clear photo of the ingredients list on the packaging to analyze its ingredients directly.")
-                        )
-                    }
-
-                    // Hybrid Deep AI Check: Since offline database is limited in keyword count, if the product
-                    // is not certified Halal/Vegan, contains ingredients list, and is not already verified by lookup, let's trigger a comprehensive
-                    // AI scan using GeminiClient to check all scientific terms/additives.
-                    if (!isHalalCertified && !isVeganCertified && combinedText.isNotBlank() && result.overallStatus != com.example.model.IngredientStatus.UNKNOWN) {
-                        try {
-                            val aiResult = com.example.data.remote.GeminiClient.analyzeIngredientsText(
-                                combinedText, 
-                                category.name,
-                                userProfile.fiqhSchool
-                            )
-                            if (aiResult != null) {
-                                val finalStatus = when (aiResult.overallStatus.uppercase()) {
-                                    "HARAM" -> com.example.model.IngredientStatus.HARAM
-                                    "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
-                                    else -> com.example.model.IngredientStatus.HALAL
-                                }
-                                result = result.copy(
-                                    overallStatus = finalStatus,
-                                    statusSummary = aiResult.statusSummary + " [Verified by AI Deep Scan]"
-                                )
-                            } else {
-                                Log.w("HalalRepository", "AI deep scan returned null; falling back to local analysis.")
-                            }
-                        } catch (e: Exception) {
-                            Log.e("HalalRepository", "AI deep scan failed, falling back to local analysis", e)
-                        }
-                    }
-
-                    saveScanHistory(result)
-                    apiResult = Result.success(result)
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("HalalRepository", "Open Food Facts API lookup failed for $cleanBarcode", e)
+        // 3. Require internet only for remote food database and AI lookups
+        if (!online) {
             return@withContext Result.failure(
-                Exception("Could not look up the product online. Please check your internet connection.")
+                Exception("This product is not in your offline database or recent history. Connect to the internet or scan the ingredients label directly.")
             )
         }
 
-        if (apiResult != null) {
-            return@withContext apiResult
+        // 2. Fetch using 2-Tier Barcode Waterfall Pipeline:
+        // Tier 1: Open Food Facts API (Global, Free, Detailed)
+        // Tier 2: USDA FoodData Central (US/International Branded Foods)
+        val waterfallService = BarcodeWaterfallService(NetworkClient)
+        val fetchedProduct = waterfallService.resolveBarcode(cleanBarcode)
+
+        if (fetchedProduct != null) {
+            val productName = fetchedProduct.productName
+            val brand = fetchedProduct.brand
+            val combinedText = fetchedProduct.rawIngredients
+            val imageUrl = fetchedProduct.imageUrl
+            val isHalalCertified = fetchedProduct.isCertifiedHalal
+            val isVeganCertified = fetchedProduct.isCertifiedVegan
+            val certifier = fetchedProduct.certifierName
+            val dataSource = fetchedProduct.dataSource
+
+            val engine = HalalAnalysisEngine(cachedECodesMap)
+            var result = engine.analyze(
+                rawText = if (combinedText.isNotBlank()) combinedText else productName,
+                barcode = cleanBarcode,
+                productName = productName,
+                brand = brand,
+                imageUrl = imageUrl,
+                userProfile = userProfile,
+                scanMode = scanMode,
+                category = category,
+                isCertifiedHalal = isHalalCertified,
+                isCertifiedVegan = isVeganCertified,
+                certifierName = certifier
+            )
+
+            // If ingredients list is empty or status is UNKNOWN, and not certified, use AI analysis with product name & brand
+            val isPlaceholderName = productName.startsWith("Product (") || productName.equals("Unknown", ignoreCase = true)
+            var aiSucceeded = false
+
+            if ((combinedText.isBlank() || result.overallStatus == com.example.model.IngredientStatus.UNKNOWN) && !isHalalCertified && !isVeganCertified) {
+                if (!isPlaceholderName) {
+                    try {
+                        Log.d("HalalRepository", "Ingredients blank from $dataSource, analyzing via AI with product name: $productName")
+                        val aiResult = analyzeBarcodeWithAi(
+                            barcode = cleanBarcode,
+                            userProfile = userProfile,
+                            category = category,
+                            productName = productName,
+                            brand = brand
+                        )
+                        if (aiResult != null && !aiResult.productName.startsWith("Product (") && !aiResult.productName.equals("Unknown", ignoreCase = true)) {
+                            result = aiResult.copy(
+                                imageUrl = imageUrl ?: aiResult.imageUrl,
+                                statusSummary = "${aiResult.statusSummary} [$dataSource]"
+                            )
+                            aiSucceeded = true
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e("HalalRepository", "AI product analysis failed for $productName", e)
+                    }
+                }
+            }
+
+            // Deep AI Scan: if not certified and ingredients list is non-empty, run Gemini deep scan
+            if (!isHalalCertified && !isVeganCertified && combinedText.isNotBlank() && result.overallStatus != com.example.model.IngredientStatus.UNKNOWN) {
+                try {
+                    val aiResult = com.example.data.remote.GeminiClient.analyzeIngredientsText(
+                        combinedText,
+                        category.name,
+                        userProfile.fiqhSchool
+                    )
+                    if (aiResult != null) {
+                        val finalStatus = resolveAiProductVerdict(
+                            aiStatusRaw = aiResult.overallStatus,
+                            localStatus = result.overallStatus,
+                            isFood = aiResult.isFood
+                        )
+                        result = result.copy(
+                            overallStatus = finalStatus,
+                            statusSummary = "${aiResult.statusSummary} [Verified by AI Deep Scan | $dataSource]"
+                        )
+                    } else {
+                        result = result.copy(
+                            statusSummary = "${result.statusSummary} [Source: $dataSource]"
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("HalalRepository", "AI deep scan failed, preserving local analysis", e)
+                    result = result.copy(
+                        statusSummary = "${result.statusSummary} [Source: $dataSource]"
+                    )
+                }
+            } else if (!aiSucceeded) {
+                result = result.copy(
+                    statusSummary = "${result.statusSummary} [Source: $dataSource]"
+                )
+            }
+
+            saveScanHistory(result)
+            return@withContext Result.success(result)
         }
 
-        // 3. Fallback: Prevent LLM Barcode Guessing/Hallucinations. 
-        // To avoid any spiritual/religious liability of wrong barcode guessing, we do not let the AI guess product details.
-        // Instead, we prompt the user to use the 100% accurate Camera Ingredient Scan mode.
+        // 3. Fallback: Not found in Open Food Facts or USDA databases
         Result.failure(
             Exception(
-                "Product barcode ($cleanBarcode) was not found in our verified database. To ensure 100% accuracy and avoid any doubt, please use the Camera Scan mode to scan the ingredients list printed on the product packaging directly."
+                "Product barcode ($cleanBarcode) was not found in Open Food Facts or USDA FoodData Central. To ensure 100% accuracy, please scan the ingredients list printed on the packaging directly."
             )
         )
     }
@@ -323,12 +308,14 @@ class HalalRepository(
                 userProfile.fiqhSchool
             )
             if (aiResult != null) {
-                val finalStatus = when (aiResult.overallStatus.uppercase()) {
-                    "HARAM" -> com.example.model.IngredientStatus.HARAM
-                    "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
-                    else -> com.example.model.IngredientStatus.HALAL
+                if (!aiResult.isFood && aiResult.ingredients.isBlank()) {
+                    throw Exception(
+                        aiResult.statusSummary.ifBlank {
+                            "No readable ingredients list found on packaging. Please take a clearer photo of the ingredients."
+                        }
+                    )
                 }
-                
+
                 val engine = HalalAnalysisEngine(cachedECodesMap)
                 val defaultResult = engine.analyze(
                     rawText = aiResult.ingredients,
@@ -340,9 +327,15 @@ class HalalRepository(
                     scanMode = scanMode,
                     category = category
                 )
-                
+
+                val finalStatus = resolveAiProductVerdict(
+                    aiStatusRaw = aiResult.overallStatus,
+                    localStatus = defaultResult.overallStatus,
+                    isFood = aiResult.isFood
+                )
+
                 val result = defaultResult.copy(
-                    productName = aiResult.productName,
+                    productName = aiResult.productName.ifBlank { "Scanned Packaging" },
                     brand = aiResult.brand ?: "Brand Unknown",
                     overallStatus = finalStatus,
                     statusSummary = aiResult.statusSummary + " [Direct AI Vision Analysis]"
@@ -353,6 +346,8 @@ class HalalRepository(
             } else {
                 throw Exception("Failed to analyze image with AI. Please ensure the ingredients list and product packaging are clearly visible and try again.")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("HalalRepository", "Multimodal AI Scan failed.", e)
             throw Exception(e.message ?: "Failed to connect to the AI server. Please check your internet connection and try again.")
@@ -382,12 +377,6 @@ class HalalRepository(
             if (!aiResult.isFood || aiResult.productName.equals("Unknown", ignoreCase = true)) {
                 throw Exception("Shariah AI Deep Lookup did not recognize this product name or barcode. To ensure a 100% accurate Halal verdict, please take a clear photo of the ingredients list instead.")
             }
-            val finalStatus = when (aiResult.overallStatus.uppercase()) {
-                "HARAM" -> com.example.model.IngredientStatus.HARAM
-                "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
-                else -> com.example.model.IngredientStatus.HALAL
-            }
-            
             val engine = HalalAnalysisEngine(cachedECodesMap)
             val defaultResult = engine.analyze(
                 rawText = aiResult.ingredients,
@@ -399,7 +388,13 @@ class HalalRepository(
                 scanMode = "CAMERA_AI",
                 category = category
             )
-            
+
+            val finalStatus = resolveAiProductVerdict(
+                aiStatusRaw = aiResult.overallStatus,
+                localStatus = defaultResult.overallStatus,
+                isFood = aiResult.isFood
+            )
+
             val result = defaultResult.copy(
                 productName = aiResult.productName,
                 brand = aiResult.brand ?: "Brand Unknown",
@@ -427,14 +422,25 @@ class HalalRepository(
         }
 
         val cleanOcrText = ocrText.trim()
+        val engine = HalalAnalysisEngine(cachedECodesMap)
         if (cleanOcrText.length > 5) {
             val localCachedRecord = scanHistoryDao.getByIngredientsText(cleanOcrText)
             if (localCachedRecord != null) {
-                return@withContext localCachedRecord.toDomain().copy(scanMode = scanMode, scanTimestamp = System.currentTimeMillis())
+                val reanalyzed = engine.analyze(
+                    rawText = localCachedRecord.rawIngredientsText,
+                    barcode = localCachedRecord.barcode,
+                    productName = localCachedRecord.productName,
+                    brand = localCachedRecord.brand,
+                    imageUrl = localCachedRecord.imageUrl,
+                    userProfile = userProfile,
+                    scanMode = scanMode,
+                    category = category,
+                    isCertifiedHalal = localCachedRecord.isCertifiedHalal,
+                    certifierName = localCachedRecord.certifierBadge
+                )
+                return@withContext reanalyzed.copy(scanTimestamp = System.currentTimeMillis())
             }
         }
-
-        val engine = HalalAnalysisEngine(cachedECodesMap)
         val defaultName = when (category) {
             ProductCategory.COSMETICS -> "Live OCR Cosmetic Scan"
             ProductCategory.PHARMACEUTICALS -> "Live OCR Medicine Scan"
@@ -460,11 +466,11 @@ class HalalRepository(
                     userProfile.fiqhSchool
                 )
                 if (aiResult != null) {
-                    val finalStatus = when (aiResult.overallStatus.uppercase()) {
-                        "HARAM" -> com.example.model.IngredientStatus.HARAM
-                        "MASHBUH" -> com.example.model.IngredientStatus.MASHBUH
-                        else -> com.example.model.IngredientStatus.HALAL
-                    }
+                    val finalStatus = resolveAiProductVerdict(
+                        aiStatusRaw = aiResult.overallStatus,
+                        localStatus = result.overallStatus,
+                        isFood = aiResult.isFood
+                    )
                     result = result.copy(
                         overallStatus = finalStatus,
                         statusSummary = aiResult.statusSummary + " [Verified by AI Deep Scan]"
@@ -472,6 +478,8 @@ class HalalRepository(
                 } else {
                     Log.w("HalalRepository", "OCR AI Deep Scan returned null; falling back to local analysis.")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("HalalRepository", "OCR AI Deep Scan failed, falling back to local analysis", e)
             }

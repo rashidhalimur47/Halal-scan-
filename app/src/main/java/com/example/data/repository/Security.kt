@@ -33,16 +33,16 @@ object Security {
      * @return true if the signature is valid, false otherwise.
      */
     fun verifyPurchase(base64PublicKey: String, signedData: String, signature: String?): Boolean {
-        if (TextUtils.isEmpty(signedData) || TextUtils.isEmpty(base64PublicKey) || TextUtils.isEmpty(signature)) {
+        if (TextUtils.isEmpty(signedData) || TextUtils.isEmpty(base64PublicKey) || signature.isNullOrEmpty()) {
             Log.e(TAG, "Purchase verification failed: missing data, key, or signature.")
             return false
         }
 
         return try {
             val key = generatePublicKey(base64PublicKey)
-            verify(key, signedData, signature!!)
-        } catch (e: IOException) {
-            Log.e(TAG, "Error generating public key: ${e.message}")
+            verify(key, signedData, signature)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error verifying purchase signature: ${e.message}")
             false
         }
     }

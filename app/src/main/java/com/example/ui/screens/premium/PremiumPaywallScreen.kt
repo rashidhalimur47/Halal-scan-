@@ -4,8 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,26 +30,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.HealthAndSafety
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.ui.components.SkeuoButton
+import com.example.ui.components.SkeuoIconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,10 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,6 +71,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.repository.BillingRepository
 import com.example.ui.viewmodel.ScanViewModel
+import com.example.ui.components.GlassBackground
+import com.example.ui.components.GlassCard
+import com.example.ui.components.Bubbly3DButton
 
 enum class SelectedPlan {
     MONTHLY,
@@ -85,9 +93,6 @@ fun PremiumPaywallScreen(
     val billingError by viewModel.billingRepository.billingErrorMessage.collectAsStateWithLifecycle()
 
     var selectedPlan by remember { mutableStateOf(SelectedPlan.YEARLY) }
-    var isRestoring by remember { mutableStateOf(false) }
-    var restoreFeedbackMessage by remember { mutableStateOf<String?>(null) }
-    var isRestoreSuccess by remember { mutableStateOf(false) }
 
     // Fetch product details directly from Google Play Console server
     val monthlyProduct = subscriptionDetails.firstOrNull { it.productId == BillingRepository.SUB_MONTHLY }
@@ -106,355 +111,287 @@ fun PremiumPaywallScreen(
     val monthlyFormattedPrice = monthlyOffer?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice
     val yearlyFormattedPrice = yearlyOffer?.pricingPhases?.pricingPhaseList?.firstOrNull()?.formattedPrice
 
-    val monthlyDisplayPrice = if (monthlyFormattedPrice != null) "$monthlyFormattedPrice / mo" else "Fetching..."
-    val yearlyDisplayPrice = if (yearlyFormattedPrice != null) "$yearlyFormattedPrice / yr" else "Fetching..."
+    val monthlyDisplayPrice = monthlyFormattedPrice ?: "Loading..."
+    val yearlyDisplayPrice = yearlyFormattedPrice ?: "Loading..."
 
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = Color(0xFF090D16)
+    // Start fresh product query from Google Play Console when Paywall opens
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.billingRepository.querySubscriptionProducts()
+    }
+
+    val scrollState = rememberScrollState()
+
+    GlassBackground(
+        modifier = modifier.fillMaxSize().testTag("premium_paywall_scaffold")
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // --- TOP BAR ---
-            Row(
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Subtle luxury ambient gradient background
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(Color(0xFF1E293B).copy(alpha = 0.7f), CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Close",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                    .height(340.dp)
+                    .background(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xFF0D3328).copy(alpha = 0.5f),
+                                Color(0xFF081C1B).copy(alpha = 0.25f),
+                                Color.Transparent
+                            )
+                        )
                     )
-                }
+            )
 
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color(0xFF1E293B).copy(alpha = 0.8f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.3f))
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "👑",
-                            fontSize = 13.sp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "HALALSCAN PRO",
-                            color = Color(0xFFF59E0B),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-
-                TextButton(
-                    onClick = {
-                        if (!isRestoring) {
-                            isRestoring = true
-                            restoreFeedbackMessage = null
-                            viewModel.billingRepository.restorePurchases { success, msg ->
-                                isRestoring = false
-                                isRestoreSuccess = success
-                                restoreFeedbackMessage = msg
-                            }
-                        }
-                    },
-                    enabled = !isRestoring
-                ) {
-                    if (isRestoring) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            color = Color(0xFFF59E0B),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            text = "Restore",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            // --- SCROLLABLE CONTENT ---
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Hero Crown & Glow Box
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(80.dp)
+                // Top Close Action Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFFF59E0B).copy(alpha = 0.35f),
-                                        Color(0xFF10B981).copy(alpha = 0.15f),
-                                        Color.Transparent
-                                    )
-                                ),
-                                shape = CircleShape
-                            )
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = Color(0xFF131C2E),
-                        border = androidx.compose.foundation.BorderStroke(2.dp, Color(0xFFF59E0B)),
-                        shadowElevation = 10.dp,
-                        modifier = Modifier.size(62.dp)
+                    // Skeuomorphic circular close button
+                    SkeuoIconButton(
+                        onClick = onClose,
+                        isDarkSurface = true,
+                        containerColor = Color(0xFF1E293B),
+                        contentColor = Color(0xFFE2E8F0),
+                        capSize = 36.dp,
+                        modifier = Modifier.testTag("close_paywall_button")
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "👑",
-                                fontSize = 30.sp
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                // Smooth Scrollable Content Body
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                // Title & Subtitle with generous line height and centered balance
-                Text(
-                    text = "Unlock Unlimited Halal Integrity",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 28.sp,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    // 1. Refined Matte Pro Emblem
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF102420))
+                            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.42f), CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.WorkspacePremium,
+                            contentDescription = "HalalScan Pro",
+                            tint = Color(0xFFF59E0B),
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "Scan anytime without daily limits. Powered by deep Shariah AI & instant packaging OCR.",
-                    color = Color(0xFF94A3B8),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 19.sp,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    // 2. Title & Subtitle
+                    Text(
+                        text = "HalalScan Pro",
+                        color = Color(0xFFF1F5F9),
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.3).sp,
+                        textAlign = TextAlign.Center
+                    )
 
-                Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                // Feature List Card
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF111827)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E293B)),
+                    Text(
+                        text = "Verify your daily food with instant AI precision, deep Shariah rulings & unlimited scans",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // 3. Free Trial & Value Badge Pill
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF0D2E25),
+                        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.36f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color(0xFF34D399),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "7-Day Free Trial Included • Cancel Anytime",
+                                color = Color(0xFFA7F3D0),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // 4. Feature Highlights GlassCard
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 24.dp,
+                        hasLeafBadge = true,
+                        testTag = "pro_features_card"
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            ProFeatureItem(
+                                icon = Icons.Default.AutoAwesome,
+                                iconBg = Color(0xFFFEF3C7),
+                                iconTint = Color(0xFFD97706),
+                                title = "Instant AI Ingredient Analysis",
+                                description = "Snap ingredients on any packaging to detect non-Halal additives in seconds"
+                            )
+
+                            ProFeatureItem(
+                                icon = Icons.Default.Science,
+                                iconBg = Color(0xFFD1FAE5),
+                                iconTint = Color(0xFF059669),
+                                title = "E-Codes & Additives Encyclopedia",
+                                description = "Thousands of additive origins with Halal, Haram & Mushbooh classifications"
+                            )
+
+                            ProFeatureItem(
+                                icon = Icons.Default.HealthAndSafety,
+                                iconBg = Color(0xFFE0F2FE),
+                                iconTint = Color(0xFF0284C7),
+                                title = "Hidden Haram & Gelatin Detection",
+                                description = "Detects hidden animal enzymes, gelatin sources & cross-contaminations"
+                            )
+
+                            ProFeatureItem(
+                                icon = Icons.Default.Bolt,
+                                iconBg = Color(0xFFEDE9FE),
+                                iconTint = Color(0xFF7C3AED),
+                                title = "Unlimited Daily Barcode Scans",
+                                description = "Zero daily scan restrictions with fast offline database lookup"
+                            )
+
+                            ProFeatureItem(
+                                icon = Icons.Default.Shield,
+                                iconBg = Color(0xFFCCFBF1),
+                                iconTint = Color(0xFF0D9488),
+                                title = "100% Ad-Free & Pure Experience",
+                                description = "Clean, fast, distraction-free companion for conscious Muslim shoppers"
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // 5. Subscription Plan Cards (Side-by-Side Balanced Cards)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Monthly Plan Card
+                        PlanSelectionCard(
+                            planName = "Monthly",
+                            priceFormatted = monthlyDisplayPrice,
+                            subtext = "/ month",
+                            badgeText = null,
+                            isSelected = selectedPlan == SelectedPlan.MONTHLY,
+                            accentColor = Color(0xFF10B981),
+                            onClick = { selectedPlan = SelectedPlan.MONTHLY },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("monthly_plan_card")
+                        )
+
+                        // Yearly Plan Card (Selected & Recommended)
+                        PlanSelectionCard(
+                            planName = "Yearly Plan",
+                            priceFormatted = yearlyDisplayPrice,
+                            subtext = "/ year (Save 35%)",
+                            badgeText = "BEST VALUE",
+                            isSelected = selectedPlan == SelectedPlan.YEARLY,
+                            accentColor = Color(0xFF10B981),
+                            onClick = { selectedPlan = SelectedPlan.YEARLY },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("yearly_plan_card")
+                        )
+                    }
+
+                    // Error Messages
+                    AnimatedVisibility(
+                        visible = billingError != null,
+                        enter = fadeIn(),
+                        exit = fadeOut()
+                    ) {
+                        val message = billingError
+                        if (message != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFEF4444).copy(alpha = 0.15f),
+                                border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                            ) {
+                                Text(
+                                    text = message,
+                                    color = Color(0xFFFCA5A5),
+                                    fontSize = 11.5.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                // 6. Bottom Sticky CTA Section
+                Surface(
+                    color = Color(0xFF0B141E),
+                    border = BorderStroke(1.dp, Color(0xFF1E293B)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        PaywallFeatureItem(
-                            icon = Icons.Default.LockOpen,
-                            iconTint = Color(0xFF10B981),
-                            title = "Unlimited Daily Scans",
-                            subtitle = "No 3/day restrictions. Scan unlimited barcodes & foods anytime."
-                        )
-                        PaywallFeatureItem(
-                            icon = Icons.Default.Bolt,
-                            iconTint = Color(0xFFF59E0B),
-                            title = "Lightning-Fast OCR Ingredients",
-                            subtitle = "Snap packaging text and detect hidden E-codes in milliseconds."
-                        )
-                        PaywallFeatureItem(
-                            icon = Icons.Default.HealthAndSafety,
-                            iconTint = Color(0xFF38BDF8),
-                            title = "Deep Shariah & Additive Cross-Check",
-                            subtitle = "Multi-madhab Shariah rulings & non-halal cross contamination checks."
-                        )
-                        PaywallFeatureItem(
-                            icon = Icons.Default.Shield,
-                            iconTint = Color(0xFFA855F7),
-                            title = "100% Ad-Free & Priority Server Speed",
-                            subtitle = "Pure, private experience with maximum server bandwidth."
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                // Section Title
-                Text(
-                    text = "SELECT YOUR PLAN",
-                    color = Color(0xFF64748B),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp, bottom = 8.dp)
-                )
-
-                // Plan Cards (Yearly & Monthly)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Yearly Card (Best Value)
-                    PlanSelectionCard(
-                        title = "Yearly Plan",
-                        price = yearlyDisplayPrice,
-                        badge = "BEST VALUE (SAVE 35%)",
-                        badgeColor = Color(0xFFF59E0B),
-                        isSelected = selectedPlan == SelectedPlan.YEARLY,
-                        onClick = { selectedPlan = SelectedPlan.YEARLY },
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    // Monthly Card
-                    PlanSelectionCard(
-                        title = "Monthly Plan",
-                        price = monthlyDisplayPrice,
-                        badge = "FLEXIBLE",
-                        badgeColor = Color(0xFF10B981),
-                        isSelected = selectedPlan == SelectedPlan.MONTHLY,
-                        onClick = { selectedPlan = SelectedPlan.MONTHLY },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Restore Feedback Banner
-                AnimatedVisibility(
-                    visible = restoreFeedbackMessage != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    restoreFeedbackMessage?.let { msg ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isRestoreSuccess) Color(0xFF10B981).copy(alpha = 0.15f) else Color(0xFF3B82F6).copy(alpha = 0.15f),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isRestoreSuccess) Color(0xFF10B981) else Color(0xFF3B82F6)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (isRestoreSuccess) Icons.Default.CheckCircle else Icons.Default.Shield,
-                                    contentDescription = null,
-                                    tint = if (isRestoreSuccess) Color(0xFF10B981) else Color(0xFF38BDF8),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = msg,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Billing Error Banner
-                AnimatedVisibility(
-                    visible = billingError != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    billingError?.let { err ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFEF4444).copy(alpha = 0.12f),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = err,
-                                    color = Color(0xFFFCA5A5),
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                TextButton(
-                                    onClick = { viewModel.billingRepository.clearBillingError() }
-                                ) {
-                                    Text("Dismiss", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-            }
-
-            // --- BOTTOM FIXED ACTION BAR ---
-            Surface(
-                color = Color(0xFF0F172A),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E293B)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    if (isPremium) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        if (isPremium) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF10B981).copy(alpha = 0.15f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981)),
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFF10B981).copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, Color(0xFF10B981)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(14.dp),
+                                    modifier = Modifier.padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
@@ -462,11 +399,11 @@ fun PremiumPaywallScreen(
                                         imageVector = Icons.Default.CheckCircle,
                                         contentDescription = null,
                                         tint = Color(0xFF10B981),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "You are currently a HalalScan Pro Subscriber!",
+                                        text = "Active HalalScan Pro Subscriber",
                                         color = Color(0xFF10B981),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp
@@ -474,9 +411,14 @@ fun PremiumPaywallScreen(
                                 }
                             }
 
-                            Button(
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            SkeuoButton(
                                 onClick = {
-                                    val manageIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/account/subscriptions?package=${context.packageName}"))
+                                    val manageIntent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        Uri.parse("https://play.google.com/store/account/subscriptions?package=${context.packageName}")
+                                    )
                                     try {
                                         context.startActivity(manageIntent)
                                     } catch (e: Exception) {
@@ -485,79 +427,95 @@ fun PremiumPaywallScreen(
                                         } catch (ignored: Exception) {}
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF334155)),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                containerColor = Color(0xFF1E293B),
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(50),
+                                depth = 2.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
                             ) {
-                                Text("Manage / Cancel on Google Play", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Manage Subscription on Play Store", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                        } else {
+                            SkeuoButton(
+                                onClick = {
+                                    val targetProduct = if (selectedPlan == SelectedPlan.YEARLY) {
+                                        yearlyProduct ?: proProduct ?: monthlyProduct
+                                    } else {
+                                        monthlyProduct ?: proProduct ?: yearlyProduct
+                                    }
+
+                                    val targetOfferToken = if (selectedPlan == SelectedPlan.YEARLY) {
+                                        yearlyOffer?.offerToken
+                                    } else {
+                                        monthlyOffer?.offerToken
+                                    }
+
+                                    if (activity != null && targetProduct != null) {
+                                        viewModel.billingRepository.launchBillingFlow(activity, targetProduct, targetOfferToken)
+                                    } else if (activity != null) {
+                                        viewModel.billingRepository.querySubscriptionProducts()
+                                        viewModel.billingRepository.setBillingError("Connecting to Google Play Store. Please try again.")
+                                    } else {
+                                        viewModel.billingRepository.setBillingError("Unable to initialize Google Play payment.")
+                                    }
+                                },
+                                containerColor = Color(0xFF059669),
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(50),
+                                depth = 2.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(54.dp)
+                                    .testTag("upgrade_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WorkspacePremium,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = if (selectedPlan == SelectedPlan.YEARLY) {
+                                            "Start 7-Day Free Trial"
+                                        } else {
+                                            "Continue with Monthly Pro"
+                                        },
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
                             }
                         }
-                    } else {
-                        Button(
-                            onClick = {
-                                val targetProduct = if (selectedPlan == SelectedPlan.YEARLY) {
-                                    yearlyProduct ?: proProduct ?: monthlyProduct
-                                } else {
-                                    monthlyProduct ?: proProduct ?: yearlyProduct
-                                }
 
-                                val targetOfferToken = if (selectedPlan == SelectedPlan.YEARLY) {
-                                    yearlyOffer?.offerToken
-                                } else {
-                                    monthlyOffer?.offerToken
-                                }
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                                if (activity != null && targetProduct != null) {
-                                    viewModel.billingRepository.launchBillingFlow(activity, targetProduct, targetOfferToken)
-                                } else if (activity != null) {
-                                    viewModel.billingRepository.querySubscriptionProducts()
-                                    viewModel.billingRepository.setBillingError("Connecting to Google Play Store. Please check internet connection.")
-                                } else {
-                                    viewModel.billingRepository.setBillingError("Unable to initialize Google Play payment. Activity window is not attached.")
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedPlan == SelectedPlan.YEARLY) Color(0xFFF59E0B) else Color(0xFF10B981)
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = if (selectedPlan == SelectedPlan.YEARLY) Color.Black else Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (selectedPlan == SelectedPlan.YEARLY) {
-                                        "Upgrade to Pro Yearly"
-                                    } else {
-                                        "Upgrade to Pro Monthly"
-                                    },
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (selectedPlan == SelectedPlan.YEARLY) Color.Black else Color.White
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = Color(0xFF64748B),
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "Secured by Google Play • Cancel anytime in Subscriptions",
+                                color = Color(0xFF64748B),
+                                fontSize = 10.5.sp,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "Auto-renews via Google Play. Cancel anytime in Play Store Subscriptions.",
-                        color = Color(0xFF64748B),
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 15.sp
-                    )
                 }
             }
         }
@@ -565,20 +523,23 @@ fun PremiumPaywallScreen(
 }
 
 @Composable
-private fun PaywallFeatureItem(
+private fun ProFeatureItem(
     icon: ImageVector,
+    iconBg: Color,
     iconTint: Color,
     title: String,
-    subtitle: String,
+    description: String,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        // Sleek dark matte icon chip with 1.dp hairline border
         Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = iconTint.copy(alpha = 0.12f),
+            shape = CircleShape,
+            color = iconTint.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, iconTint.copy(alpha = 0.34f)),
             modifier = Modifier.size(36.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -596,16 +557,16 @@ private fun PaywallFeatureItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
+                color = Color(0xFFF1F5F9),
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
-                text = subtitle,
+                text = description,
                 color = Color(0xFF94A3B8),
-                fontSize = 12.sp,
-                lineHeight = 17.sp
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp
             )
         }
     }
@@ -613,79 +574,83 @@ private fun PaywallFeatureItem(
 
 @Composable
 private fun PlanSelectionCard(
-    title: String,
-    price: String,
-    badge: String,
-    badgeColor: Color,
+    planName: String,
+    priceFormatted: String,
+    subtext: String,
+    badgeText: String?,
     isSelected: Boolean,
+    accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val borderColor by animateColorAsState(
+        if (isSelected) Color(0xFF10B981) else Color(0xFF1F303B),
+        label = "border_color"
+    )
+    val cardBg by animateColorAsState(
+        if (isSelected) Color(0xFF0E2620) else Color(0xFF0F1B23),
+        label = "card_bg"
+    )
+    val borderWidth by animateDpAsState(
+        if (isSelected) 1.5.dp else 1.dp,
+        label = "border_width"
+    )
+
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (isSelected) Color(0xFF1E293B) else Color(0xFF0F172A),
-        border = androidx.compose.foundation.BorderStroke(
-            width = if (isSelected) 2.dp else 1.dp,
-            color = if (isSelected) badgeColor else Color(0xFF334155)
-        ),
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = BorderStroke(borderWidth, borderColor),
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            // Badge
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = badgeColor.copy(alpha = 0.18f),
-                modifier = Modifier.padding(bottom = 8.dp)
-            ) {
-                Text(
-                    text = badge,
-                    color = badgeColor,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
+            if (badgeText != null) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFF059669),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
             Text(
-                text = title,
+                text = planName,
+                color = if (isSelected) Color(0xFFF8FAFC) else Color(0xFF94A3B8),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(3.dp))
+
+            Text(
+                text = priceFormatted,
                 color = Color.White,
-                fontSize = 13.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = price,
-                color = if (isSelected) badgeColor else Color(0xFFCBD5E1),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold
+                text = subtext,
+                color = if (isSelected) Color(0xFF34D399) else Color(0xFF64748B),
+                fontSize = 10.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Checkmark Circle
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(if (isSelected) badgeColor else Color(0xFF334155)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
         }
     }
 }

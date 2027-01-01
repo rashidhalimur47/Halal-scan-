@@ -3,8 +3,10 @@ package com.example.data.repository
 import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import android.util.Log
 import com.android.billingclient.api.*
+import com.example.BuildConfig
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +15,10 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class BillingRepository(
-    private val context: Context
+    val context: Context,
+    internal var timeProvider: () -> Pair<Long, Long> = {
+        System.currentTimeMillis() to SystemClock.elapsedRealtime()
+    }
 ) : PurchasesUpdatedListener {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -22,11 +27,19 @@ class BillingRepository(
 
     private var billingClient: BillingClient = BillingClient.newBuilder(context)
         .setListener(this)
-        .enablePendingPurchases()
+        .enablePendingPurchases(
+            PendingPurchasesParams.newBuilder()
+                .enableOneTimeProducts()
+                .enablePrepaidPlans()
+                .build()
+        )
         .build()
 
     private val _isPremium = MutableStateFlow(false)
     val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
+
+    private val _remainingDailyScans = MutableStateFlow(MAX_FREE_SCANS)
+    val remainingDailyScans: StateFlow<Int> = _remainingDailyScans.asStateFlow()
 
     private val _activeSubscriptionProductId = MutableStateFlow<String?>(null)
     val activeSubscriptionProductId: StateFlow<String?> = _activeSubscriptionProductId.asStateFlow()
@@ -47,7 +60,29 @@ class BillingRepository(
         private const val PREF_ACTIVE_PRODUCT = "active_subscription_product"
         private const val PREF_SCAN_COUNT = "daily_scan_count"
         private const val PREF_LAST_SCAN_DATE = "last_scan_date"
+        private const val PREF_BONUS_SCANS = "daily_bonus_scans"
+        private const val PREF_AD_WATCHED_TODAY = "ad_watched_today"
+        private const val PREF_LAST_RESET_WALL_MS = "last_reset_wall_ms"
+        private const val PREF_LAST_RESET_ELAPSED_MS = "last_reset_elapsed_ms"
+        private const val CLOCK_DRIFT_TOLERANCE_MS = 3_600_000L
         const val MAX_FREE_SCANS = 3
+        const val MAX_DAILY_SCANS_CAP = 5
+        val VALID_PRODUCT_IDS = setOf(SUB_MONTHLY, SUB_YEARLY, SUB_PRO)
+
+        internal fun isClockRollbackDetected(
+            nowWallMs: Long,
+            nowElapsedMs: Long,
+            lastResetWallMs: Long,
+            lastResetElapsedMs: Long
+        ): Boolean {
+            if (lastResetWallMs <= 0L) return false
+            // Same boot session: elapsedRealtime is monotonic, so any backward wall-clock jump indicates rollback
+            if (nowElapsedMs >= lastResetElapsedMs) {
+                return nowWallMs < lastResetWallMs
+            }
+            // Across a reboot: allow small NTP/DST drift, flag larger backward jumps
+            return (nowWallMs + CLOCK_DRIFT_TOLERANCE_MS) < lastResetWallMs
+        }
 
         /**
          * Google Play Console Base64-encoded RSA Public License Key
@@ -57,10 +92,30 @@ class BillingRepository(
     }
 
     init {
+        // Scrub any legacy plaintext purchase tokens/order IDs stored by prior versions
+        if (prefs.contains("last_purchase_token") || prefs.contains("last_order_id")) {
+            prefs.edit()
+                .remove("last_purchase_token")
+                .remove("last_order_id")
+                .apply()
+        }
         // Read local cached status immediately so UI is responsive
         _isPremium.value = prefs.getBoolean(PREF_PREMIUM, false)
         _activeSubscriptionProductId.value = prefs.getString(PREF_ACTIVE_PRODUCT, null)
+        _remainingDailyScans.value = getRemainingScans()
         startConnection()
+    }
+
+    fun destroy() {
+        isConnecting = false
+        scope.cancel()
+        try {
+            if (billingClient.isReady) {
+                billingClient.endConnection()
+            }
+        } catch (_: Exception) {
+            // Best-effort connection teardown
+        }
     }
 
     fun startConnection(onConnected: (() -> Unit)? = null) {
@@ -164,21 +219,41 @@ class BillingRepository(
             return
         }
 
-        val params = QueryPurchasesParams.newBuilder()
+        val subsParams = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
 
-        billingClient.queryPurchasesAsync(params) { billingResult, purchasesList ->
-            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                var premiumFound = false
+        billingClient.queryPurchasesAsync(subsParams) { subsResult, subsPurchasesList ->
+            val allPurchases = mutableListOf<Purchase>()
+            if (subsResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                allPurchases.addAll(subsPurchasesList)
+            }
+
+            // Also check INAPP in case one-time/lifetime product was purchased
+            val inappParams = QueryPurchasesParams.newBuilder()
+                .setProductType(BillingClient.ProductType.INAPP)
+                .build()
+
+            billingClient.queryPurchasesAsync(inappParams) { inappResult, inappPurchasesList ->
+                if (inappResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                    allPurchases.addAll(inappPurchasesList)
+                }
+
+                var verifiedAcknowledgedPremium = false
+                var pendingAckVerification = false
                 var activeProductId: String? = null
 
-                for (purchase in purchasesList) {
-                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-                        for (productId in purchase.products) {
-                            if (productId == SUB_MONTHLY || productId == SUB_YEARLY || productId == SUB_PRO) {
-                                premiumFound = true
-                                activeProductId = productId
+                for (purchase in allPurchases) {
+                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED &&
+                        isVerifiedEntitlementPurchase(purchase)
+                    ) {
+                        val matchedProductId = purchase.products.firstOrNull { it in VALID_PRODUCT_IDS }
+                        if (matchedProductId != null) {
+                            activeProductId = matchedProductId
+                            if (purchase.isAcknowledged) {
+                                verifiedAcknowledgedPremium = true
+                            } else {
+                                pendingAckVerification = true
                                 handlePurchase(purchase)
                             }
                         }
@@ -186,22 +261,26 @@ class BillingRepository(
                 }
 
                 val wasPreviouslyPremium = prefs.getBoolean(PREF_PREMIUM, false)
-                setPremiumStatus(premiumFound, activeProductId)
-                
-                if (wasPreviouslyPremium && !premiumFound) {
-                    Log.i("BillingRepository", "Subscription has expired or was cancelled by user. Reverted to Free mode.")
+                if (verifiedAcknowledgedPremium) {
+                    setPremiumStatus(true, activeProductId)
+                } else if (!pendingAckVerification) {
+                    setPremiumStatus(false, null)
                 }
 
-                Log.d("BillingRepository", "Active subscriptions query complete. Premium: $premiumFound, Product: $activeProductId")
-                if (premiumFound) {
+                if (wasPreviouslyPremium && !verifiedAcknowledgedPremium && !pendingAckVerification) {
+                    if (BuildConfig.DEBUG) {
+                        Log.i("BillingRepository", "Subscription has expired or was cancelled by user/Google Play. Reverted to Free mode.")
+                    }
+                }
+
+                if (BuildConfig.DEBUG) {
+                    Log.d("BillingRepository", "Active subscriptions query complete. Premium: $verifiedAcknowledgedPremium, Product: $activeProductId")
+                }
+                if (verifiedAcknowledgedPremium || pendingAckVerification) {
                     onResult?.invoke(true, "HalalScan Pro subscription restored successfully!")
                 } else {
                     onResult?.invoke(false, "No active subscription found for your Google account.")
                 }
-            } else {
-                val errorMsg = getReadableBillingErrorMessage(billingResult.responseCode, billingResult.debugMessage)
-                Log.e("BillingRepository", "Failed to query purchases: [${billingResult.responseCode}] $errorMsg")
-                onResult?.invoke(false, "Could not restore purchases: $errorMsg")
             }
         }
     }
@@ -235,14 +314,15 @@ class BillingRepository(
             .setProductList(productList)
             .build()
 
-        billingClient.queryProductDetailsAsync(params) { billingResult, productDetailsList ->
+        billingClient.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
+            val productDetailsList = queryProductDetailsResult.productDetailsList ?: emptyList()
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                 _subscriptionDetails.value = productDetailsList
                 _billingErrorMessage.value = null
                 Log.d("BillingRepository", "Product details successfully loaded: ${productDetailsList.size} items found")
             } else {
                 Log.e("BillingRepository", "Product details query failed: [${billingResult.responseCode}] ${billingResult.debugMessage}")
-                if (productDetailsList.isNullOrEmpty() && _subscriptionDetails.value.isEmpty()) {
+                if (productDetailsList.isEmpty() && _subscriptionDetails.value.isEmpty()) {
                     _billingErrorMessage.value = "Unable to fetch subscription plans from Google Play (${billingResult.responseCode})."
                 }
             }
@@ -257,6 +337,11 @@ class BillingRepository(
         productDetails: ProductDetails,
         selectedOfferToken: String? = null
     ) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            Log.w("BillingRepository", "Activity is finishing or destroyed. Skipping launchBillingFlow.")
+            return
+        }
+
         if (!billingClient.isReady) {
             Log.w("BillingRepository", "BillingClient was not ready when launchBillingFlow was called. Re-initiating connection...")
             _billingErrorMessage.value = "Connecting to Google Play Store. Please tap again in a moment."
@@ -350,61 +435,101 @@ class BillingRepository(
         }
     }
 
+    internal fun isVerifiedEntitlementPurchase(purchase: Purchase): Boolean {
+        val hasValidProduct = purchase.products.any { it in VALID_PRODUCT_IDS }
+        if (!hasValidProduct) {
+            return false
+        }
+        return isSignatureValid(purchase.originalJson, purchase.signature)
+    }
+
+    internal fun isSignatureValid(originalJson: String, signature: String?): Boolean {
+        return Security.verifyPurchase(GOOGLE_PLAY_PUBLIC_KEY, originalJson, signature)
+    }
+
     /**
      * Process purchase, handle PENDING vs PURCHASED states, verify cryptographic RSA signature, and perform mandatory Google Play Acknowledgment
      */
     private fun handlePurchase(purchase: Purchase) {
-        // Cryptographically verify the Google Play signature to block fake purchases/modded APKs
-        val isSignatureValid = Security.verifyPurchase(
-            base64PublicKey = GOOGLE_PLAY_PUBLIC_KEY,
-            signedData = purchase.originalJson,
-            signature = purchase.signature
-        )
-
-        if (!isSignatureValid) {
-            Log.e("BillingRepository", "Purchase cryptographic signature verification failed! Order rejected for: ${purchase.orderId}")
-            _billingErrorMessage.value = "Security Alert: Purchase signature verification failed."
-            return
-        }
-
         when (purchase.purchaseState) {
             Purchase.PurchaseState.PURCHASED -> {
-                Log.d("BillingRepository", "Purchase verified cryptographically as PURCHASED. Order ID: ${purchase.orderId}")
+                if (!isVerifiedEntitlementPurchase(purchase)) {
+                    if (BuildConfig.DEBUG) {
+                        Log.e("BillingRepository", "Cryptographic RSA signature or product verification failed. Rejecting purchase.")
+                    }
+                    _billingErrorMessage.value = "Purchase verification failed. Please restore purchases from Google Play."
+                    return
+                }
+
+                val validProductId = purchase.products.firstOrNull { it in VALID_PRODUCT_IDS } ?: return
+                if (BuildConfig.DEBUG) {
+                    Log.d("BillingRepository", "Purchase verified via RSA signature. Order ID: ${purchase.orderId}")
+                }
                 _billingErrorMessage.value = null
 
-                // Save purchase token locally
-                prefs.edit()
-                    .putString("last_purchase_token", purchase.purchaseToken)
-                    .putString("last_order_id", purchase.orderId ?: "")
-                    .apply()
-
                 if (!purchase.isAcknowledged) {
-                    Log.d("BillingRepository", "Purchase is not yet acknowledged. Acknowledging with Google Play...")
-                    val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
-                        .setPurchaseToken(purchase.purchaseToken)
-                        .build()
-
-                    billingClient.acknowledgePurchase(acknowledgePurchaseParams) { billingResult ->
-                        if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                            Log.d("BillingRepository", "Purchase acknowledged successfully! Entitlement granted permanently.")
-                            setPremiumStatus(true, purchase.products.firstOrNull())
-                        } else {
-                            Log.e("BillingRepository", "Acknowledgment attempt failed: [${billingResult.responseCode}] ${billingResult.debugMessage}. Premium granted locally; will retry acknowledgment on next sync.")
-                            // Grant entitlement locally so user is not blocked, retry acknowledgment on next sync
-                            setPremiumStatus(true, purchase.products.firstOrNull())
-                        }
+                    if (BuildConfig.DEBUG) {
+                        Log.d("BillingRepository", "Purchase is not yet acknowledged. Acknowledging immediately with Google Play...")
                     }
+                    acknowledgePurchaseWithRetry(purchase.purchaseToken, validProductId, attempt = 1)
                 } else {
-                    Log.d("BillingRepository", "Purchase is already acknowledged. Premium active.")
-                    setPremiumStatus(true, purchase.products.firstOrNull())
+                    if (BuildConfig.DEBUG) {
+                        Log.d("BillingRepository", "Purchase is already acknowledged. Premium active.")
+                    }
+                    setPremiumStatus(true, validProductId)
                 }
             }
             Purchase.PurchaseState.PENDING -> {
-                Log.w("BillingRepository", "Purchase state is PENDING. Awaiting bank/Google Play confirmation.")
+                if (BuildConfig.DEBUG) {
+                    Log.w("BillingRepository", "Purchase state is PENDING. Awaiting bank/Google Play confirmation.")
+                }
                 _billingErrorMessage.value = "Payment is pending confirmation. Your HalalScan Pro access will activate automatically as soon as payment clears."
             }
             Purchase.PurchaseState.UNSPECIFIED_STATE -> {
-                Log.w("BillingRepository", "Purchase state is UNSPECIFIED.")
+                if (BuildConfig.DEBUG) {
+                    Log.w("BillingRepository", "Purchase state is UNSPECIFIED.")
+                }
+            }
+        }
+    }
+
+    private fun acknowledgePurchaseWithRetry(purchaseToken: String, productId: String?, attempt: Int = 1) {
+        if (!billingClient.isReady) {
+            if (BuildConfig.DEBUG) {
+                Log.w("BillingRepository", "BillingClient not ready during acknowledgment attempt $attempt")
+            }
+            if (attempt == 1) {
+                startConnection {
+                    acknowledgePurchaseWithRetry(purchaseToken, productId, attempt + 1)
+                }
+            } else {
+                _billingErrorMessage.value = "Unable to confirm your purchase with Google Play yet. Please tap Restore or reopen the app with internet enabled."
+            }
+            return
+        }
+
+        val acknowledgePurchaseParams = AcknowledgePurchaseParams.newBuilder()
+            .setPurchaseToken(purchaseToken)
+            .build()
+
+        billingClient.acknowledgePurchase(acknowledgePurchaseParams) { billingResult ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                if (BuildConfig.DEBUG) {
+                    Log.d("BillingRepository", "Purchase acknowledged successfully with Google Play! Permanent entitlement active.")
+                }
+                setPremiumStatus(true, productId)
+            } else {
+                if (BuildConfig.DEBUG) {
+                    Log.e("BillingRepository", "Acknowledgment attempt $attempt failed: [${billingResult.responseCode}] ${billingResult.debugMessage}")
+                }
+                if (attempt < 4) {
+                    scope.launch {
+                        delay((attempt * 2000L).coerceAtMost(8000L))
+                        acknowledgePurchaseWithRetry(purchaseToken, productId, attempt + 1)
+                    }
+                } else {
+                    _billingErrorMessage.value = "Unable to confirm your purchase with Google Play yet. Please tap Restore or reopen the app with internet enabled."
+                }
             }
         }
     }
@@ -420,33 +545,79 @@ class BillingRepository(
             .putBoolean(PREF_PREMIUM, isPremium)
             .putString(PREF_ACTIVE_PRODUCT, productId)
             .apply()
-        Log.d("BillingRepository", "Real Premium status updated to: $isPremium (Product: $productId)")
+        _remainingDailyScans.value = if (isPremium) Int.MAX_VALUE else getRemainingScans()
+        if (BuildConfig.DEBUG) {
+            Log.d("BillingRepository", "Real Premium status updated to: $isPremium (Product: $productId)")
+        }
     }
 
     /**
      * Daily Scan Limit Tracking Logic
      */
-    private fun getTodayDateString(): String {
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        return dateFormat.format(Date())
+    private fun formatDateString(wallMs: Long): String {
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return dateFormat.format(Date(wallMs))
+    }
+
+    /**
+     * Verifies whether a genuine calendar day rollover occurred while guarding against
+     * device clock rollbacks within the same boot or across reboots.
+     */
+    private fun ensureCurrentDayState() {
+        val (nowWallMs, nowElapsedMs) = timeProvider()
+        val today = formatDateString(nowWallMs)
+        val lastScanDate = prefs.getString(PREF_LAST_SCAN_DATE, "") ?: ""
+        val lastResetWallMs = prefs.getLong(PREF_LAST_RESET_WALL_MS, 0L)
+        val lastResetElapsedMs = prefs.getLong(PREF_LAST_RESET_ELAPSED_MS, 0L)
+
+        if (lastScanDate.isBlank() || lastResetWallMs <= 0L) {
+            prefs.edit()
+                .putString(PREF_LAST_SCAN_DATE, today)
+                .putInt(PREF_SCAN_COUNT, 0)
+                .putInt(PREF_BONUS_SCANS, 0)
+                .putBoolean(PREF_AD_WATCHED_TODAY, false)
+                .putLong(PREF_LAST_RESET_WALL_MS, nowWallMs)
+                .putLong(PREF_LAST_RESET_ELAPSED_MS, nowElapsedMs)
+                .apply()
+            return
+        }
+
+        if (lastScanDate == today) {
+            if (nowWallMs > lastResetWallMs) {
+                prefs.edit()
+                    .putLong(PREF_LAST_RESET_WALL_MS, nowWallMs)
+                    .putLong(PREF_LAST_RESET_ELAPSED_MS, nowElapsedMs)
+                    .apply()
+            }
+            return
+        }
+
+        if (isClockRollbackDetected(nowWallMs, nowElapsedMs, lastResetWallMs, lastResetElapsedMs)) {
+            if (BuildConfig.DEBUG) {
+                Log.w("BillingRepository", "Clock rollback detected; preserving existing daily scan quota.")
+            }
+            return
+        }
+
+        // Genuine new day: reset counters and advance monotonic checkpoint
+        prefs.edit()
+            .putString(PREF_LAST_SCAN_DATE, today)
+            .putInt(PREF_SCAN_COUNT, 0)
+            .putInt(PREF_BONUS_SCANS, 0)
+            .putBoolean(PREF_AD_WATCHED_TODAY, false)
+            .putLong(PREF_LAST_RESET_WALL_MS, nowWallMs)
+            .putLong(PREF_LAST_RESET_ELAPSED_MS, nowElapsedMs)
+            .apply()
     }
 
     fun getRemainingScans(): Int {
         if (_isPremium.value) return Int.MAX_VALUE
-        
-        val today = getTodayDateString()
-        val lastScanDate = prefs.getString(PREF_LAST_SCAN_DATE, "") ?: ""
-        if (lastScanDate != today) {
-            // New day, reset counter
-            prefs.edit()
-                .putString(PREF_LAST_SCAN_DATE, today)
-                .putInt(PREF_SCAN_COUNT, 0)
-                .apply()
-            return MAX_FREE_SCANS
-        }
-        
+
+        ensureCurrentDayState()
         val currentScans = prefs.getInt(PREF_SCAN_COUNT, 0)
-        return maxOf(0, MAX_FREE_SCANS - currentScans)
+        val bonusScans = prefs.getInt(PREF_BONUS_SCANS, 0)
+        val totalAllowed = minOf(MAX_DAILY_SCANS_CAP, MAX_FREE_SCANS + bonusScans)
+        return maxOf(0, totalAllowed - currentScans)
     }
 
     fun canUserScan(): Boolean {
@@ -454,20 +625,52 @@ class BillingRepository(
         return getRemainingScans() > 0
     }
 
+    fun canWatchRewardedAdToday(): Boolean {
+        if (_isPremium.value) return false
+        ensureCurrentDayState()
+        val bonusScans = prefs.getInt(PREF_BONUS_SCANS, 0)
+        return (MAX_FREE_SCANS + bonusScans) < MAX_DAILY_SCANS_CAP
+    }
+
+    fun getTotalAllowedScansToday(): Int {
+        if (_isPremium.value) return Int.MAX_VALUE
+        ensureCurrentDayState()
+        val bonusScans = prefs.getInt(PREF_BONUS_SCANS, 0)
+        return minOf(MAX_DAILY_SCANS_CAP, MAX_FREE_SCANS + bonusScans)
+    }
+
+    fun grantRewardedScans(bonusCount: Int = 2): Int {
+        ensureCurrentDayState()
+        val currentBonus = prefs.getInt(PREF_BONUS_SCANS, 0)
+        val maxAddable = maxOf(0, MAX_DAILY_SCANS_CAP - (MAX_FREE_SCANS + currentBonus))
+        val actualBonusToAdd = minOf(bonusCount, maxAddable)
+        val newBonus = currentBonus + actualBonusToAdd
+        prefs.edit()
+            .putInt(PREF_BONUS_SCANS, newBonus)
+            .putBoolean(PREF_AD_WATCHED_TODAY, true)
+            .apply()
+
+        refreshRemainingScans()
+        Log.d("BillingRepository", "Rewarded scans granted: +$actualBonusToAdd (attempted $bonusCount). New remaining: ${_remainingDailyScans.value}")
+        return _remainingDailyScans.value
+    }
+
     fun recordScan() {
         if (_isPremium.value) return
-        
-        val today = getTodayDateString()
-        val lastScanDate = prefs.getString(PREF_LAST_SCAN_DATE, "") ?: ""
-        val currentScans = if (lastScanDate == today) {
-            prefs.getInt(PREF_SCAN_COUNT, 0)
-        } else {
-            0
-        }
-        
+
+        ensureCurrentDayState()
+        val currentScans = prefs.getInt(PREF_SCAN_COUNT, 0)
+        val bonusScans = prefs.getInt(PREF_BONUS_SCANS, 0)
+        val updatedCount = currentScans + 1
+        val totalAllowed = minOf(MAX_DAILY_SCANS_CAP, MAX_FREE_SCANS + bonusScans)
+
         prefs.edit()
-            .putString(PREF_LAST_SCAN_DATE, today)
-            .putInt(PREF_SCAN_COUNT, currentScans + 1)
+            .putInt(PREF_SCAN_COUNT, updatedCount)
             .apply()
+        _remainingDailyScans.value = maxOf(0, totalAllowed - updatedCount)
+    }
+
+    fun refreshRemainingScans() {
+        _remainingDailyScans.value = if (_isPremium.value) Int.MAX_VALUE else getRemainingScans()
     }
 }

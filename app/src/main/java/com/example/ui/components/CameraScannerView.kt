@@ -1,7 +1,9 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.OptIn
+import com.example.BuildConfig
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
@@ -58,20 +60,18 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.theme.EmeraldLight
-import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.GoldAccent
+import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
@@ -115,34 +115,62 @@ fun CameraScannerView(
     var camera by remember { mutableStateOf<Camera?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var cameraExecutor by remember { mutableStateOf(Executors.newSingleThreadExecutor()) }
+    var activeBarcodeScanner by remember { mutableStateOf<BarcodeScanner?>(null) }
 
     // Tap-to-focus animation state
     var tapFocusPoint by remember { mutableStateOf<Offset?>(null) }
     var showFocusRing by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
+        if (cameraExecutor.isShutdown) {
+            cameraExecutor = Executors.newSingleThreadExecutor()
+        }
         onDispose {
             try {
-                val cameraProvider = ProcessCameraProvider.getInstance(context).get()
-                cameraProvider.unbindAll()
-            } catch (e: Exception) {
+                val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+                if (cameraProviderFuture.isDone) {
+                    cameraProviderFuture.get()?.unbindAll()
+                }
+            } catch (_: Exception) {
                 // Ignore if provider not initialized yet
             }
-            cameraExecutor.shutdown()
+            try {
+                activeBarcodeScanner?.close()
+                activeBarcodeScanner = null
+            } catch (_: Exception) {
+                // Ignore ML Kit close errors during teardown
+            }
+            try {
+                if (!cameraExecutor.isShutdown) {
+                    cameraExecutor.shutdown()
+                }
+            } catch (_: Exception) {}
         }
     }
 
     LaunchedEffect(mode, previewView, lifecycleOwner) {
         val currentPreviewView = previewView ?: return@LaunchedEffect
+        activeBarcodeScanner?.close()
+        val scannerOptions = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E,
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_CODE_39
+            )
+            .build()
+        val scanner = BarcodeScanning.getClient(scannerOptions)
+        activeBarcodeScanner = scanner
         bindCameraUseCases(
             context = context,
             lifecycleOwner = lifecycleOwner,
             previewView = currentPreviewView,
             cameraExecutor = cameraExecutor,
-            mode = mode,
+            barcodeScanner = scanner,
             onBarcodeDetected = onBarcodeDetected,
-            onOcrTextDetected = onOcrTextDetected,
             onLowLightDetected = onLowLightDetected,
             onCameraReady = { cameraInstance, captureInstance ->
                 camera = cameraInstance
@@ -156,7 +184,7 @@ fun CameraScannerView(
         try {
             camera?.cameraControl?.enableTorch(isTorchOn)
         } catch (e: Exception) {
-            e.printStackTrace()
+            if (BuildConfig.DEBUG) Log.w("CameraScannerView", "Torch toggle failed", e)
         }
     }
 
@@ -165,7 +193,7 @@ fun CameraScannerView(
         try {
             camera?.cameraControl?.setZoomRatio(zoomRatio)
         } catch (e: Exception) {
-            e.printStackTrace()
+            if (BuildConfig.DEBUG) Log.w("CameraScannerView", "Zoom update failed", e)
         }
     }
 
@@ -199,7 +227,7 @@ fun CameraScannerView(
                             .build()
                         cam.cameraControl.startFocusAndMetering(action)
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        if (BuildConfig.DEBUG) Log.w("CameraScannerView", "Tap-to-focus failed", e)
                     }
                 }
             }
@@ -218,17 +246,20 @@ fun CameraScannerView(
         // Ultra Modern Viewfinder & Futuristic Scanner Overlay
         ScannerOverlay(mode = mode)
 
-        // Tap to Focus Ring Graphic
-        if (showFocusRing && tapFocusPoint != null) {
-            val pt = tapFocusPoint!!
+        // Tap to Focus Ring Graphic (converted cleanly from raw pixels to dp)
+        val focusPt = tapFocusPoint
+        if (showFocusRing && focusPt != null) {
+            val density = LocalDensity.current
+            val focusXdp = with(density) { focusPt.x.toDp() }
+            val focusYdp = with(density) { focusPt.y.toDp() }
             Box(
                 modifier = Modifier
-                    .size(68.dp)
                     .align(Alignment.TopStart)
                     .padding(
-                        start = (pt.x - 34).coerceAtLeast(0f).dp,
-                        top = (pt.y - 34).coerceAtLeast(0f).dp
+                        start = (focusXdp - 34.dp).coerceAtLeast(0.dp),
+                        top = (focusYdp - 34.dp).coerceAtLeast(0.dp)
                     )
+                    .size(68.dp)
             ) {
                 FocusRingIndicator()
             }
@@ -334,15 +365,17 @@ private fun bindCameraUseCases(
     lifecycleOwner: LifecycleOwner,
     previewView: PreviewView,
     cameraExecutor: java.util.concurrent.ExecutorService,
-    mode: ScannerMode,
+    barcodeScanner: BarcodeScanner,
     onBarcodeDetected: (String) -> Unit,
-    onOcrTextDetected: (String) -> Unit,
     onLowLightDetected: (Boolean) -> Unit,
-    onCameraReady: (Camera, ImageCapture) -> Unit
+    onCameraReady: (Camera, ImageCapture?) -> Unit
 ) {
     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
     cameraProviderFuture.addListener({
         try {
+            if (lifecycleOwner.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED || cameraExecutor.isShutdown) {
+                return@addListener
+            }
             val cameraProvider = cameraProviderFuture.get()
 
             val preview = Preview.Builder()
@@ -363,32 +396,52 @@ private fun bindCameraUseCases(
 
             var frameCount = 0
 
-            val barcodeOptions = BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
-                .build()
-            val barcodeScanner = BarcodeScanning.getClient(barcodeOptions)
-            val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-
             imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                frameCount++
-                if (frameCount % 15 == 0) {
-                    checkLuminance(imageProxy, onLowLightDetected)
+                try {
+                    frameCount++
+                    if (frameCount % 15 == 0) {
+                        checkLuminance(imageProxy, onLowLightDetected)
+                    }
+                    // Strictly process only retail product barcodes during live preview.
+                    processBarcodeImage(imageProxy, barcodeScanner, onBarcodeDetected)
+                } catch (e: Exception) {
+                    try {
+                        imageProxy.close()
+                    } catch (_: Exception) {}
                 }
-                // Strictly process only barcodes. No OCR text processing.
-                processBarcodeImage(imageProxy, barcodeScanner, onBarcodeDetected)
             }
 
             cameraProvider.unbindAll()
-            val cam = cameraProvider.bindToLifecycle(
-                lifecycleOwner,
-                cameraSelector,
-                preview,
-                imageAnalysis,
-                imageCapture
-            )
-            onCameraReady(cam, imageCapture)
+            var activeCapture: ImageCapture? = imageCapture
+            val cam = try {
+                cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector,
+                    preview,
+                    imageAnalysis,
+                    imageCapture
+                )
+            } catch (e: Exception) {
+                // Low-end / legacy camera hardware might not support simultaneous ImageCapture + ImageAnalysis
+                try {
+                    cameraProvider.unbindAll()
+                    activeCapture = null
+                    cameraProvider.bindToLifecycle(
+                        lifecycleOwner,
+                        cameraSelector,
+                        preview,
+                        imageAnalysis
+                    )
+                } catch (fallbackExc: Exception) {
+                    if (BuildConfig.DEBUG) Log.w("CameraScannerView", "Camera fallback bind failed", fallbackExc)
+                    null
+                }
+            }
+            if (cam != null) {
+                onCameraReady(cam, activeCapture)
+            }
         } catch (exc: Exception) {
-            exc.printStackTrace()
+            if (BuildConfig.DEBUG) Log.w("CameraScannerView", "Camera provider listener failed", exc)
         }
     }, ContextCompat.getMainExecutor(context))
 }
@@ -417,87 +470,70 @@ private fun processBarcodeImage(
     scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
     onDetected: (String) -> Unit
 ) {
-    val mediaImage = imageProxy.image
-    if (mediaImage != null) {
-        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
-        val image = InputImage.fromMediaImage(mediaImage, rotationDegrees)
-        scanner.process(image)
-            .addOnSuccessListener { barcodes ->
-                for (barcode in barcodes) {
-                    val rawValue = barcode.rawValue
-                    if (!rawValue.isNullOrBlank()) {
-                        // FILTER: Only detect barcode if it is inside the viewfinder zone
-                        val rect = barcode.boundingBox
-                        val shouldScan = if (rect != null) {
-                            val w = imageProxy.width
-                            val h = imageProxy.height
-                            val cx = rect.centerX()
-                            val cy = rect.centerY()
-                            
-                            val (userX, userY) = when (rotationDegrees) {
-                                90 -> Pair(cy.toFloat(), (w - cx).toFloat())
-                                270 -> Pair((h - cy).toFloat(), cx.toFloat())
-                                180 -> Pair((w - cx).toFloat(), (h - cy).toFloat())
-                                else -> Pair(cx.toFloat(), cy.toFloat())
+    try {
+        val mediaImage = imageProxy.image
+        if (mediaImage != null) {
+            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+            val image = InputImage.fromMediaImage(mediaImage, rotationDegrees)
+            scanner.process(image)
+                .addOnSuccessListener { barcodes ->
+                    for (barcode in barcodes) {
+                        val rawValue = barcode.rawValue
+                        if (!rawValue.isNullOrBlank()) {
+                            // FILTER: Only detect barcode if it is inside the viewfinder zone
+                            val rect = barcode.boundingBox
+                            val shouldScan = if (rect != null) {
+                                val w = imageProxy.width
+                                val h = imageProxy.height
+                                val cx = rect.centerX()
+                                val cy = rect.centerY()
+                                
+                                val (userX, userY) = when (rotationDegrees) {
+                                    90 -> Pair(cy.toFloat(), (w - cx).toFloat())
+                                    270 -> Pair((h - cy).toFloat(), cx.toFloat())
+                                    180 -> Pair((w - cx).toFloat(), (h - cy).toFloat())
+                                    else -> Pair(cx.toFloat(), cy.toFloat())
+                                }
+                                
+                                val userWidth = if (rotationDegrees == 90 || rotationDegrees == 270) h else w
+                                val userHeight = if (rotationDegrees == 90 || rotationDegrees == 270) w else h
+                                
+                                val vWidth = userWidth * 0.85f
+                                val vHeight = userHeight * 0.35f
+                                val vLeft = (userWidth - vWidth) / 2f
+                                val vTop = (userHeight - vHeight) / 2.30f
+                                val vRight = vLeft + vWidth
+                                val vBottom = vTop + vHeight
+                                
+                                userX in vLeft..vRight && userY in vTop..vBottom
+                            } else {
+                                true
                             }
-                            
-                            val userWidth = if (rotationDegrees == 90 || rotationDegrees == 270) h else w
-                            val userHeight = if (rotationDegrees == 90 || rotationDegrees == 270) w else h
-                            
-                            val vWidth = userWidth * 0.85f
-                            val vHeight = userHeight * 0.35f
-                            val vLeft = (userWidth - vWidth) / 2f
-                            val vTop = (userHeight - vHeight) / 2.30f
-                            val vRight = vLeft + vWidth
-                            val vBottom = vTop + vHeight
-                            
-                            userX in vLeft..vRight && userY in vTop..vBottom
-                        } else {
-                            true
-                        }
 
-                        if (shouldScan) {
-                            onDetected(rawValue)
-                            break
+                            if (shouldScan) {
+                                onDetected(rawValue)
+                                break
+                            }
                         }
                     }
                 }
-            }
-            .addOnFailureListener {
-                // Ignore frame failure
-            }
-            .addOnCompleteListener {
-                imageProxy.close()
-            }
-    } else {
-        imageProxy.close()
-    }
-}
-
-@OptIn(ExperimentalGetImage::class)
-private fun processOcrImage(
-    imageProxy: ImageProxy,
-    recognizer: com.google.mlkit.vision.text.TextRecognizer,
-    onDetected: (String) -> Unit
-) {
-    val mediaImage = imageProxy.image
-    if (mediaImage != null) {
-        val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-        recognizer.process(image)
-            .addOnSuccessListener { visionText ->
-                val fullText = visionText.text
-                if (fullText.isNotBlank()) {
-                    onDetected(fullText)
+                .addOnFailureListener {
+                    // Ignore frame failure
                 }
-            }
-            .addOnFailureListener {
-                // Ignore frame failure
-            }
-            .addOnCompleteListener {
-                imageProxy.close()
-            }
-    } else {
-        imageProxy.close()
+                .addOnCompleteListener {
+                    try {
+                        imageProxy.close()
+                    } catch (e: Exception) {
+                        // ignore
+                    }
+                }
+        } else {
+            imageProxy.close()
+        }
+    } catch (e: Exception) {
+        try {
+            imageProxy.close()
+        } catch (_: Exception) {}
     }
 }
 

@@ -15,4 +15,12 @@
 .cxx
 local.properties
 .env
+*.jks
+*.keystore
+*.keystore.base64
 debug.keystore
+debug.keystore.base64
+.build-outputs/
+/app/build/
+/.aistudio/
+

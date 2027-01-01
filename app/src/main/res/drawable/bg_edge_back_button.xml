@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="#33FFFFFF">
+    <item>
+        <shape android:shape="rectangle">
+            <!-- Sleek dark slate background -->
+            <solid android:color="#3C4043" />
+            
+            <!-- Exact symmetry: Left edge flush (0dp), Right edge half-pill (24dp) -->
+            <corners
+                android:topLeftRadius="0dp"
+                android:bottomLeftRadius="0dp"
+                android:topRightRadius="24dp"
+                android:bottomRightRadius="24dp" />
+        </shape>
+    </item>
+</ripple>

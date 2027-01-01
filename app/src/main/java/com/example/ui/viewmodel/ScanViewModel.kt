@@ -1,13 +1,16 @@
 package com.example.ui.viewmodel
 
+import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.ProfilePreferencesRepository
 import com.example.data.local.entity.ShoppingItemEntity
 import com.example.data.repository.HalalRepository
 import com.example.data.repository.BillingRepository
+import com.example.util.AdMobManager
 import com.example.model.IngredientStatus
 import com.example.model.ProductAnalysisResult
 import com.example.model.ProductCategory
@@ -17,6 +20,7 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,13 +35,26 @@ sealed interface ScanUiState {
 
 class ScanViewModel(
     private val repository: HalalRepository,
-    val billingRepository: BillingRepository
+    val billingRepository: BillingRepository,
+    private val profileRepository: ProfilePreferencesRepository? = null
 ) : ViewModel() {
 
+    init {
+        profileRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.userProfileFlow.collect { saved ->
+                    _userProfile.value = saved
+                }
+            }
+        }
+    }
+
     val isPremium: StateFlow<Boolean> = billingRepository.isPremium
+    val remainingDailyScans: StateFlow<Int> = billingRepository.remainingDailyScans
 
     fun canUserScan() = billingRepository.canUserScan()
     fun getRemainingScans() = billingRepository.getRemainingScans()
+    fun refreshScanQuota() = billingRepository.refreshRemainingScans()
 
     private val _uiState = MutableStateFlow<ScanUiState>(ScanUiState.Idle)
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
@@ -66,6 +83,87 @@ class ScanViewModel(
     private val _lastAnalyzedResult = MutableStateFlow<ProductAnalysisResult?>(null)
     val lastAnalyzedResult: StateFlow<ProductAnalysisResult?> = _lastAnalyzedResult.asStateFlow()
 
+    private val _showPaywall = MutableStateFlow(false)
+    val showPaywall: StateFlow<Boolean> = _showPaywall.asStateFlow()
+
+    private val _showSettings = MutableStateFlow(false)
+    val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
+
+    private val _showQuotaDialog = MutableStateFlow(false)
+    val showQuotaDialog: StateFlow<Boolean> = _showQuotaDialog.asStateFlow()
+
+    private val _isAdLoading = MutableStateFlow(false)
+    val isAdLoading: StateFlow<Boolean> = _isAdLoading.asStateFlow()
+
+    private var _adMobManager: AdMobManager? = null
+    val adMobManager: AdMobManager
+        get() = _adMobManager ?: AdMobManager(billingRepository.context).also { _adMobManager = it }
+
+    override fun onCleared() {
+        super.onCleared()
+        _adMobManager?.destroy()
+        _adMobManager = null
+        billingRepository.destroy()
+    }
+
+    companion object {
+        private val VALID_BARCODE_REGEX = Regex("^[A-Za-z0-9\\-_.]{4,32}$")
+
+        fun isValidProductBarcode(rawBarcode: String): Boolean {
+            return rawBarcode.trim().matches(VALID_BARCODE_REGEX)
+        }
+    }
+
+    fun getTotalAllowedScansToday(): Int = billingRepository.getTotalAllowedScansToday()
+    fun canWatchRewardedAdToday(): Boolean = billingRepository.canWatchRewardedAdToday()
+
+    fun openQuotaDialog() {
+        _showQuotaDialog.value = true
+    }
+
+    fun closeQuotaDialog() {
+        if (!_isAdLoading.value) {
+            _showQuotaDialog.value = false
+        }
+    }
+
+    fun watchRewardedAd(activity: Activity, onSuccess: () -> Unit, onError: (String) -> Unit) {
+        _isAdLoading.value = true
+        adMobManager.showRewardedAd(
+            activity = activity,
+            onRewarded = { rewardAmount ->
+                _isAdLoading.value = false
+                billingRepository.grantRewardedScans(rewardAmount)
+                _showQuotaDialog.value = false
+                onSuccess()
+            },
+            onFailure = { errorMsg ->
+                _isAdLoading.value = false
+                _showQuotaDialog.value = false
+                // Per user explicit choice: Prompt user directly to upgrade to Premium
+                openPaywall()
+                onError(errorMsg)
+            }
+        )
+    }
+
+    fun openPaywall() {
+        _showPaywall.value = true
+        billingRepository.querySubscriptionProducts()
+    }
+
+    fun closePaywall() {
+        _showPaywall.value = false
+    }
+
+    fun openSettings() {
+        _showSettings.value = true
+    }
+
+    fun closeSettings() {
+        _showSettings.value = false
+    }
+
     private var lastScannedBarcode: String? = null
     private var lastBarcodeScanTime = 0L
 
@@ -92,37 +190,49 @@ class ScanViewModel(
     }
 
     fun updateUserProfile(profile: UserProfile) {
+        if (_userProfile.value == profile) return
         _userProfile.value = profile
+        profileRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.saveProfile(profile)
+            }
+        }
     }
 
     fun changeFiqhSchool(school: String) {
-        _userProfile.value = _userProfile.value.copy(fiqhSchool = school)
+        val updated = _userProfile.value.copy(fiqhSchool = school)
+        updateUserProfile(updated)
     }
 
     fun onBarcodeScanned(barcode: String) {
+        val cleanBarcode = barcode.trim()
+        if (!isValidProductBarcode(cleanBarcode)) {
+            return // Ignore non-product QR/arbitrary payloads from live viewfinder
+        }
+
         val now = System.currentTimeMillis()
-        if (barcode == lastScannedBarcode && (now - lastBarcodeScanTime) < 2000) {
+        if (cleanBarcode == lastScannedBarcode && (now - lastBarcodeScanTime) < 2000) {
             return // Debounce same barcode within 2 seconds
         }
 
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
 
-        lastScannedBarcode = barcode
+        lastScannedBarcode = cleanBarcode
         lastBarcodeScanTime = now
 
         if (_isBatchMode.value) {
-            processBatchBarcodeScan(barcode)
+            processBatchBarcodeScan(cleanBarcode)
         } else {
-            analyzeBarcode(barcode)
+            analyzeBarcode(cleanBarcode)
         }
     }
 
     private fun processBatchBarcodeScan(barcode: String) {
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
@@ -146,19 +256,26 @@ class ScanViewModel(
                 _batchBasket.value = current
                 _batchFlashItem.value = product
             }.onFailure {
-                // If not in OFF db, create quick offline entry
-                val offlineItem = repository.analyzeOcrIngredients(
-                    ocrText = "Barcode: $barcode",
-                    userProfile = _userProfile.value,
+                // Record unverified item locally without burning user scan quota or sending fake text to AI
+                val unverifiedItem = ProductAnalysisResult(
+                    barcode = barcode,
+                    productName = "Unverified ($barcode)",
+                    brand = null,
+                    rawIngredientsText = "",
+                    overallStatus = IngredientStatus.UNKNOWN,
+                    statusSummary = "Product not found in database. Scan the printed ingredients label to verify.",
                     category = _selectedCategory.value,
                     scanMode = "BATCH"
-                ).copy(barcode = barcode, productName = "Item ($barcode)")
-                
-                billingRepository.recordScan()
+                )
+
                 val current = _batchBasket.value.toMutableList()
-                current.add(0, offlineItem)
+                val existingIndex = current.indexOfFirst { it.barcode == barcode }
+                if (existingIndex >= 0) {
+                    current.removeAt(existingIndex)
+                }
+                current.add(0, unverifiedItem)
                 _batchBasket.value = current
-                _batchFlashItem.value = offlineItem
+                _batchFlashItem.value = unverifiedItem
             }
         }
     }
@@ -222,15 +339,23 @@ class ScanViewModel(
     }
 
     fun analyzeBarcode(barcode: String) {
-        if (barcode.isBlank()) return
+        val cleanBarcode = barcode.trim()
+        if (cleanBarcode.isBlank()) return
+        if (!isValidProductBarcode(cleanBarcode)) {
+            _uiState.value = ScanUiState.Error(
+                message = "Invalid product barcode format. Please enter 4–32 valid barcode characters.",
+                barcode = null
+            )
+            return
+        }
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
-            _uiState.value = ScanUiState.Loading("Searching product database for barcode $barcode...")
+            _uiState.value = ScanUiState.Loading("Searching global food databases (Open Food Facts, USDA)...")
             val result = repository.fetchAndAnalyzeBarcode(
-                barcode = barcode.trim(),
+                barcode = cleanBarcode,
                 userProfile = _userProfile.value,
                 category = _selectedCategory.value,
                 scanMode = "BARCODE"
@@ -242,23 +367,31 @@ class ScanViewModel(
             }.onFailure { error ->
                 _uiState.value = ScanUiState.Error(
                     message = error.localizedMessage ?: "Product not found or network unavailable.",
-                    barcode = barcode
+                    barcode = cleanBarcode
                 )
             }
         }
     }
 
     fun analyzeBarcodeWithAi(barcode: String) {
-        if (barcode.isBlank()) return
+        val cleanBarcode = barcode.trim()
+        if (cleanBarcode.isBlank()) return
+        if (!isValidProductBarcode(cleanBarcode)) {
+            _uiState.value = ScanUiState.Error(
+                message = "Invalid product barcode format for AI lookup.",
+                barcode = null
+            )
+            return
+        }
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
-            _uiState.value = ScanUiState.Loading("Activating Live Shariah AI Deep Lookup for barcode $barcode...")
+            _uiState.value = ScanUiState.Loading("Activating Live Shariah AI Deep Lookup for barcode $cleanBarcode...")
             try {
                 val productResult = repository.analyzeBarcodeWithAi(
-                    barcode = barcode.trim(),
+                    barcode = cleanBarcode,
                     userProfile = _userProfile.value,
                     category = _selectedCategory.value
                 )
@@ -268,14 +401,16 @@ class ScanViewModel(
                     _uiState.value = ScanUiState.Success(productResult)
                 } else {
                     _uiState.value = ScanUiState.Error(
-                        message = "AI lookup did not return a valid analysis for barcode $barcode.",
-                        barcode = barcode
+                        message = "AI lookup did not return a valid analysis for barcode $cleanBarcode.",
+                        barcode = cleanBarcode
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = ScanUiState.Error(
                     message = e.localizedMessage ?: "AI deep lookup failed.",
-                    barcode = barcode
+                    barcode = cleanBarcode
                 )
             }
         }
@@ -284,7 +419,7 @@ class ScanViewModel(
     fun onOcrTextCaptured(text: String) {
         if (text.isBlank() || text.length < 5) return
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
@@ -299,6 +434,8 @@ class ScanViewModel(
                 billingRepository.recordScan()
                 _lastAnalyzedResult.value = productResult
                 _uiState.value = ScanUiState.Success(productResult)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = ScanUiState.Error(
                     message = e.localizedMessage ?: "An active internet connection is required for accurate AI analysis. Please enable your internet connection."
@@ -310,7 +447,7 @@ class ScanViewModel(
     fun analyzeRawManualIngredients(ingredientsText: String) {
         if (ingredientsText.isBlank()) return
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
@@ -325,6 +462,8 @@ class ScanViewModel(
                 billingRepository.recordScan()
                 _lastAnalyzedResult.value = productResult
                 _uiState.value = ScanUiState.Success(productResult)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = ScanUiState.Error(
                     message = e.localizedMessage ?: "An active internet connection is required for accurate AI analysis. Please enable your internet connection."
@@ -335,7 +474,7 @@ class ScanViewModel(
 
     fun analyzeGalleryImage(context: Context, uri: Uri) {
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
@@ -355,6 +494,8 @@ class ScanViewModel(
                     .addOnFailureListener { e ->
                         _uiState.value = ScanUiState.Error("Failed to scan barcode: ${e.localizedMessage}")
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = ScanUiState.Error("Unable to open selected image: ${e.localizedMessage}")
             }
@@ -363,7 +504,8 @@ class ScanViewModel(
 
     fun analyzeImageForIngredients(context: Context, uri: Uri) {
         if (!canUserScan()) {
-            _uiState.value = ScanUiState.Error("You have reached your daily limit of 3 free scans. Please upgrade to HalalScan Pro for unlimited scanning.")
+            cleanupTempCameraFile(context, uri)
+            openQuotaDialog()
             return
         }
         viewModelScope.launch {
@@ -389,6 +531,8 @@ class ScanViewModel(
                                     billingRepository.recordScan()
                                     _lastAnalyzedResult.value = result
                                     _uiState.value = ScanUiState.Success(result)
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (e: Exception) {
                                     _uiState.value = ScanUiState.Error(
                                         message = e.localizedMessage ?: "Failed to analyze extracted ingredients text."
@@ -400,9 +544,41 @@ class ScanViewModel(
                     .addOnFailureListener { e ->
                         _uiState.value = ScanUiState.Error("Google ML Kit Text Recognition failed: ${e.localizedMessage}. Please try again.")
                     }
+                    .addOnCompleteListener {
+                        cleanupTempCameraFile(context, uri)
+                    }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                cleanupTempCameraFile(context, uri)
                 _uiState.value = ScanUiState.Error("Unable to open selected image for text recognition: ${e.localizedMessage}")
             }
+        }
+    }
+
+    private fun cleanupTempCameraFile(context: Context, uri: Uri) {
+        try {
+            val cameraTempDir = java.io.File(context.cacheDir, "camera_temp").canonicalFile
+            when (uri.scheme) {
+                "file" -> {
+                    val path = uri.path ?: return
+                    val file = java.io.File(path).canonicalFile
+                    if (file.parentFile == cameraTempDir && file.exists()) {
+                        file.delete()
+                    }
+                }
+                "content" -> {
+                    if (uri.authority == "${context.packageName}.fileprovider") {
+                        val name = uri.lastPathSegment ?: return
+                        val file = java.io.File(cameraTempDir, name).canonicalFile
+                        if (file.parentFile == cameraTempDir && file.exists()) {
+                            file.delete()
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Best-effort cleanup of transient capture cache
         }
     }
 
@@ -421,11 +597,12 @@ class ScanViewModel(
 
     class Factory(
         private val repository: HalalRepository,
-        private val billingRepository: BillingRepository
+        private val billingRepository: BillingRepository,
+        private val profileRepository: ProfilePreferencesRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ScanViewModel(repository, billingRepository) as T
+            return ScanViewModel(repository, billingRepository, profileRepository) as T
         }
     }
 }

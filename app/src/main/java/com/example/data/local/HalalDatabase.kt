@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.ECodeDao
 import com.example.data.local.dao.SavedItemDao
@@ -24,8 +25,8 @@ import kotlinx.coroutines.launch
         SavedItemEntity::class,
         ShoppingItemEntity::class
     ],
-    version = 2,
-    exportSchema = false
+    version = 3,
+    exportSchema = true
 )
 abstract class HalalDatabase : RoomDatabase() {
 
@@ -38,6 +39,19 @@ abstract class HalalDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: HalalDatabase? = null
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN isCertifiedHalal INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN certifierBadge TEXT")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN detectedIngredientsJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN detectedECodesJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN lifestyleAlertsJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN islamicScholarlyNote TEXT")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN category TEXT NOT NULL DEFAULT 'FOOD'")
+                db.execSQL("ALTER TABLE scan_history ADD COLUMN categoryAdvisory TEXT")
+            }
+        }
+
         fun getInstance(context: Context): HalalDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -45,17 +59,19 @@ abstract class HalalDatabase : RoomDatabase() {
                     HalalDatabase::class.java,
                     "halal_scan_db"
                 )
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_2_3)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
-                            // Prepopulate default E-Codes on first DB creation
                             CoroutineScope(Dispatchers.IO).launch {
-                                val dao = getInstance(context).eCodeDao()
-                                val entities = ECodePrepopulationData.initialECodes.map {
-                                    ECodeEntity.fromDomain(it)
+                                try {
+                                    val entities = ECodePrepopulationData.initialECodes.map {
+                                        ECodeEntity.fromDomain(it)
+                                    }
+                                    getInstance(context).eCodeDao().insertAll(entities)
+                                } catch (e: Exception) {
+                                    android.util.Log.e("HalalDatabase", "Failed to prepopulate E-Codes: ${e.message}")
                                 }
-                                dao.insertAll(entities)
                             }
                         }
                     })

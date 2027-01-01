@@ -2,6 +2,7 @@ package com.example.ui.screens.authorities
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -38,11 +41,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import com.example.ui.components.SkeuoIconButton
+import com.example.ui.components.SkeuoOutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -66,19 +69,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.HorizontalDivider
 import com.example.data.HalalAuthorityData
 import com.example.model.HalalAuthority
 import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldDark
+import com.example.ui.theme.EmeraldLight
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldLight
+import com.example.ui.theme.MatteBorderSubtle
+import com.example.ui.theme.MatteCardSurface
+import com.example.ui.theme.MatteSlateSurface
+import com.example.ui.theme.OnEmeraldContainer
 
 @Composable
 fun HalalAuthoritiesScreen(
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(0) } // 0: Authorities Directory, 1: Seal Verification Guide
     var searchQuery by remember { mutableStateOf("") }
@@ -101,9 +113,10 @@ fun HalalAuthoritiesScreen(
     }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag("halal_authorities_screen"),
+        containerColor = Color.Transparent,
         topBar = {
-            AuthoritiesTopBar()
+            AuthoritiesTopBar(onBack = onBack)
         }
     ) { innerPadding ->
         Column(
@@ -168,10 +181,15 @@ fun HalalAuthoritiesScreen(
                         },
                         trailingIcon = {
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
+                                SkeuoIconButton(
+                                    onClick = { searchQuery = "" },
+                                    isDarkSurface = true,
+                                    capSize = 32.dp
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
-                                        contentDescription = "Clear search"
+                                        contentDescription = "Clear search",
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
@@ -201,10 +219,19 @@ fun HalalAuthoritiesScreen(
                                 onClick = {
                                     selectedRegion = if (region == "All") null else region
                                 },
-                                label = { Text(region, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(50),
+                                label = { Text(region, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSelected,
+                                    borderColor = MatteBorderSubtle,
+                                    selectedBorderColor = EmeraldPrimary.copy(alpha = 0.55f)
+                                ),
                                 colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MatteSlateSurface,
+                                    labelColor = Color(0xFF94A3B8),
                                     selectedContainerColor = EmeraldContainer,
-                                    selectedLabelColor = EmeraldPrimary
+                                    selectedLabelColor = EmeraldLight
                                 )
                             )
                         }
@@ -222,8 +249,17 @@ fun HalalAuthoritiesScreen(
                         AuthorityCard(
                             authority = authority,
                             onOpenWebsite = {
-                                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authority.verificationUrl))
-                                context.startActivity(browserIntent)
+                                try {
+                                    val uri = Uri.parse(authority.verificationUrl)
+                                    if (uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+                                        val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(browserIntent)
+                                    }
+                                } catch (e: Exception) {
+                                    android.util.Log.w("HalalAuthorities", "Cannot open verification URL")
+                                }
                             }
                         )
                     }
@@ -240,51 +276,68 @@ fun HalalAuthoritiesScreen(
 }
 
 @Composable
-private fun AuthoritiesTopBar() {
+private fun AuthoritiesTopBar(onBack: (() -> Unit)? = null) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        shadowElevation = 1.dp
+        color = MatteSlateSurface
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(EmeraldPrimary, EmeraldDark)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Verified,
-                    contentDescription = "Certificates",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (onBack != null) {
+                    SkeuoIconButton(
+                        onClick = onBack,
+                        isDarkSurface = true,
+                        containerColor = Color(0xFF1B2E3C),
+                        contentColor = Color.White,
+                        capSize = 40.dp,
+                        modifier = Modifier.testTag("authorities_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(EmeraldContainer)
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Verified,
+                            contentDescription = "Certificates",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+                Column {
+                    Text(
+                        text = "Halal Certification Bodies",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Global Islamic Authorities & Seal Verification",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Halal Certification Bodies",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Global Islamic Authorities & Seal Verification",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            HorizontalDivider(thickness = 1.dp, color = MatteBorderSubtle)
         }
     }
 }
@@ -297,11 +350,11 @@ private fun AuthorityCard(
     var isExpanded by remember { mutableStateOf(false) }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+            .border(1.dp, MatteBorderSubtle, RoundedCornerShape(16.dp))
     ) {
         Column(
             modifier = Modifier
@@ -319,14 +372,17 @@ private fun AuthorityCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(EmeraldContainer),
+                            .background(EmeraldContainer)
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = authority.flagEmoji,
-                            fontSize = 22.sp
+                        Icon(
+                            imageVector = Icons.Default.Verified,
+                            contentDescription = authority.acronym,
+                            tint = EmeraldLight,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
@@ -354,11 +410,16 @@ private fun AuthorityCard(
                     }
                 }
 
-                IconButton(onClick = { isExpanded = !isExpanded }) {
+                SkeuoIconButton(
+                    onClick = { isExpanded = !isExpanded },
+                    isDarkSurface = true,
+                    contentColor = EmeraldLight,
+                    capSize = 36.dp
+                ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = "Expand",
-                        tint = EmeraldPrimary
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -372,18 +433,19 @@ private fun AuthorityCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = GoldContainer.copy(alpha = 0.4f),
-                modifier = Modifier.padding(vertical = 4.dp)
+                color = GoldContainer,
+                border = androidx.compose.foundation.BorderStroke(1.dp, GoldLight.copy(alpha = 0.35f)),
+                modifier = Modifier.padding(vertical = 2.dp)
             ) {
                 Text(
                     text = authority.status,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF78350F),
+                    color = Color(0xFFFDE68A),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
@@ -450,9 +512,12 @@ private fun AuthorityCard(
                     }
 
                     // Verification Portal Link
-                    OutlinedButton(
+                    SkeuoOutlinedButton(
                         onClick = onOpenWebsite,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(50),
+                        contentColor = EmeraldPrimary,
+                        borderColor = EmeraldPrimary.copy(alpha = 0.45f),
+                        depth = 1.5.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(
@@ -484,8 +549,8 @@ private fun SealVerifierGuideContent() {
     ) {
         item {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = EmeraldContainer.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(16.dp),
+                color = EmeraldContainer,
                 border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -494,15 +559,15 @@ private fun SealVerifierGuideContent() {
                         Icon(
                             imageVector = Icons.Default.Verified,
                             contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(24.dp)
+                            tint = EmeraldLight,
+                            modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = "How to Authenticate Halal Seals",
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp,
-                            color = EmeraldDark
+                            color = OnEmeraldContainer
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -551,17 +616,17 @@ private fun SealVerifierGuideContent() {
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                colors = CardDefaults.cardColors(containerColor = GoldContainer),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, GoldLight.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                    .border(1.dp, GoldLight.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = GoldAccent,
+                            tint = GoldLight,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -569,14 +634,14 @@ private fun SealVerifierGuideContent() {
                             text = "Cross-Contamination Warning",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
-                            color = Color(0xFF78350F)
+                            color = Color(0xFFFDE68A)
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Even if a product is certified Halal in one country, local manufacturing formulas may differ in other regions. When in doubt, scan the exact ingredients on your box.",
                         fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = Color(0xFFF1F5F9),
                         lineHeight = 16.sp
                     )
                 }
@@ -597,10 +662,10 @@ private fun SealCheckItem(
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+            .border(1.dp, MatteBorderSubtle, RoundedCornerShape(16.dp))
     ) {
         Row(
             modifier = Modifier
@@ -612,14 +677,15 @@ private fun SealCheckItem(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(EmeraldContainer),
+                    .background(EmeraldContainer)
+                    .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = step,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
-                    color = EmeraldPrimary
+                    color = EmeraldLight
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))

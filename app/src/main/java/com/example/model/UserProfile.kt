@@ -16,7 +16,8 @@ data class UserProfile(
     val soundOnScan: Boolean = true,
     val offlinePriority: Boolean = false,
     val highContrastVerdict: Boolean = false,
-    val fiqhSchool: String = "Hanafi"
+    val fiqhSchool: String = "Hanafi",
+    val isDarkMode: Boolean = true
 ) {
     fun getActiveAllergens(): List<String> {
         val list = mutableListOf<String>()
@@ -27,7 +28,7 @@ data class UserProfile(
         if (avoidEggs) list.add("Eggs / Albumin")
         if (avoidFish) list.add("Fish")
         if (avoidShellfish) list.add("Shellfish / Crustaceans")
-        if (avoidTreeNuts) list.add("Tree Nuts (Almonds, Cashews, Walnuts)")
+        if (avoidTreeNuts) list.add("Tree Nuts")
         return list
     }
 

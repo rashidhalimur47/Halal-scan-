@@ -1,10 +1,12 @@
 package com.example.data.local
 
+import com.example.domain.HalalAnalysisEngine
 import com.example.model.DetectedIngredient
 import com.example.model.ECode
 import com.example.model.IngredientStatus
 import com.example.model.ProductAnalysisResult
 import com.example.model.ProductCategory
+import com.example.model.UserProfile
 
 object OfflineProductDatabase {
 
@@ -273,53 +275,72 @@ object OfflineProductDatabase {
 
     fun findByBarcode(barcode: String): VerifiedProduct? {
         val clean = barcode.trim()
-        // Try exact match
+        if (clean.isBlank()) return null
+
+        // 1. Try exact match
         barcodeIndex[clean]?.let { return it }
 
-        // Try stripped leading zeros
-        val noLeadingZeros = clean.trimStart('0')
-        barcodeIndex[noLeadingZeros]?.let { return it }
-
-        // Try with leading zero added (UPC to EAN-13)
+        // 2. Standard UPC-A (12-digit) to EAN-13 (13-digit) leading zero conversion
         if (clean.length == 12) {
             barcodeIndex["0$clean"]?.let { return it }
+        } else if (clean.length == 13 && clean.startsWith("0")) {
+            barcodeIndex[clean.substring(1)]?.let { return it }
         }
 
-        // Try matching suffix or prefix
-        for (item in verifiedProducts) {
-            if (item.barcode.endsWith(clean) || clean.endsWith(item.barcode)) {
-                return item
+        // 3. Strict leading-zero normalization (only if same significant digits and standard length)
+        val noLeadingZeros = clean.trimStart('0')
+        if (noLeadingZeros.isNotEmpty() && clean.length in 8..14) {
+            barcodeIndex[noLeadingZeros]?.let { return it }
+            for ((key, product) in barcodeIndex) {
+                if (key.length in 8..14 && key.trimStart('0') == noLeadingZeros) {
+                    return product
+                }
             }
         }
+
         return null
     }
 
     fun getAllVerified(): List<VerifiedProduct> = verifiedProducts
 
+    private val cachedEngine by lazy {
+        HalalAnalysisEngine(ECodePrepopulationData.initialECodes.associateBy { it.code })
+    }
+
     fun toProductAnalysisResult(
         product: VerifiedProduct,
-        scanMode: String = "BARCODE"
+        scanMode: String = "BARCODE",
+        userProfile: UserProfile = UserProfile()
     ): ProductAnalysisResult {
-        return ProductAnalysisResult(
+        val analyzed = cachedEngine.analyze(
+            rawText = product.rawIngredients,
             barcode = product.barcode,
             productName = product.productName,
             brand = product.brand,
-            imageUrl = null,
-            rawIngredientsText = product.rawIngredients,
-            overallStatus = product.overallStatus,
-            statusSummary = "${product.certifyingBody}\n\n${product.statusSummary}\n\n📖 ${product.islamicRuling}",
-            detectedIngredients = product.detectedIngredients,
-            detectedECodes = product.detectedECodes,
-            haramCount = if (product.overallStatus == IngredientStatus.HARAM) 1 else 0,
-            mashbuhCount = if (product.overallStatus == IngredientStatus.MASHBUH) 1 else 0,
-            halalCount = if (product.overallStatus == IngredientStatus.HALAL) 1 else 0,
-            allergenAlerts = emptyList(),
-            lifestyleAlerts = emptyList(),
-            halalAlternatives = product.halalAlternatives,
+            userProfile = userProfile,
+            scanMode = scanMode,
             category = product.category,
-            categoryAdvisory = "Verified by Islamic scholars and accredited Halal certifiers (${product.certifyingBody}).",
-            scanTimestamp = System.currentTimeMillis(),
-            scanMode = scanMode
+            isCertifiedHalal = product.overallStatus == IngredientStatus.HALAL,
+            certifierName = product.certifyingBody
+        )
+        val effectiveStatus = if (product.overallStatus == IngredientStatus.MASHBUH && userProfile.strictMashbuhAsHaram) {
+            IngredientStatus.HARAM
+        } else {
+            product.overallStatus
+        }
+
+        return analyzed.copy(
+            overallStatus = effectiveStatus,
+            statusSummary = "${product.certifyingBody}\n\n${product.statusSummary}\n\n📖 ${product.islamicRuling}",
+            detectedIngredients = if (product.detectedIngredients.isNotEmpty()) product.detectedIngredients else analyzed.detectedIngredients,
+            detectedECodes = if (product.detectedECodes.isNotEmpty()) product.detectedECodes else analyzed.detectedECodes,
+            haramCount = if (effectiveStatus == IngredientStatus.HARAM) maxOf(1, analyzed.haramCount) else analyzed.haramCount,
+            mashbuhCount = if (effectiveStatus == IngredientStatus.MASHBUH) maxOf(1, analyzed.mashbuhCount) else analyzed.mashbuhCount,
+            halalCount = if (effectiveStatus == IngredientStatus.HALAL) maxOf(1, analyzed.halalCount) else analyzed.halalCount,
+            halalAlternatives = if (product.halalAlternatives.isNotEmpty()) product.halalAlternatives else analyzed.halalAlternatives,
+            categoryAdvisory = "Verified offline entry (${product.certifyingBody}). Allergen and diet checks match your current profile.",
+            islamicScholarlyNote = product.islamicRuling,
+            certifierBadge = if (effectiveStatus == IngredientStatus.HALAL) product.certifyingBody else null
         )
     }
 }

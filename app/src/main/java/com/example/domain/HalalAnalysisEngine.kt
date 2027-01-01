@@ -151,8 +151,7 @@ class HalalAnalysisEngine(
         SpecialHalalRule("tomato", "100% Halal: Pure botanical fruit/vegetable.", "Plant Origin"),
         SpecialHalalRule("vanilla", "100% Halal: Vanilla bean extract (non-alcoholic carrier/powder).", "Plant Origin"),
         SpecialHalalRule("cocoa", "100% Halal: Ground cocoa bean powder.", "Plant Origin"),
-        SpecialHalalRule("chocolate", "100% Halal: Cocoa bean and sugar derivative.", "Plant Origin"),
-        SpecialHalalRule("campa", "Permissible (Halal): Campa / Campa Cola carbonated soft drink is 100% Halal. All its ingredients (carbonated water, sugar, caffeine, caramel colour, citric acid, and plant-derived flavourings) are completely lawful.", "All non-alcoholic soft drinks/sodas are permissible (Halal) by default.")
+        SpecialHalalRule("chocolate", "100% Halal: Cocoa bean and sugar derivative.", "Plant Origin")
     )
 
     private val haramRules = listOf(
@@ -413,7 +412,8 @@ class HalalAnalysisEngine(
         "Eggs / Albumin" to listOf("egg", "eggs", "egg yolk", "egg white", "albumin", "ovalbumin", "lysozyme", "mayonnaise"),
         "Fish" to listOf("fish", "cod", "salmon", "tuna", "anchovy", "gelatin (fish)", "isinglass"),
         "Shellfish / Crustaceans" to listOf("shrimp", "shrimps", "prawn", "prawns", "crab", "crabs", "lobster", "crawfish", "clam", "clams", "mussel", "mussels", "oyster", "oysters", "scallop"),
-        "Tree Nuts" to listOf("almond", "almonds", "walnut", "walnuts", "cashew", "cashews", "pistachio", "pistachios", "pecan", "pecans", "hazelnut", "hazelnuts", "macadamia", "brazil nut", "chestnut")
+        "Tree Nuts" to listOf("almond", "almonds", "walnut", "walnuts", "cashew", "cashews", "pistachio", "pistachios", "pecan", "pecans", "hazelnut", "hazelnuts", "macadamia", "brazil nut", "chestnut"),
+        "Tree Nuts (Almonds, Cashews, Walnuts)" to listOf("almond", "almonds", "walnut", "walnuts", "cashew", "cashews", "pistachio", "pistachios", "pecan", "pecans", "hazelnut", "hazelnuts", "macadamia", "brazil nut", "chestnut")
     )
 
     /**
@@ -433,33 +433,6 @@ class HalalAnalysisEngine(
         certifierName: String? = null
     ): ProductAnalysisResult {
         val normalizedText = FuzzyStringMatcher.normalizeOcrText(rawText)
-        val lowerText = normalizedText.lowercase(Locale.ROOT)
-        val lowerName = productName.lowercase(Locale.ROOT)
-        val isKnownHalalSoda = lowerText.contains("campa") ||
-                lowerText.contains("pepsi") ||
-                lowerText.contains("coca-cola") ||
-                lowerText.contains("coca cola") ||
-                lowerText.contains("sprite") ||
-                lowerText.contains("fanta") ||
-                lowerText.contains("7up") ||
-                lowerText.contains("seven up") ||
-                lowerText.contains("mirinda") ||
-                lowerText.contains("limca") ||
-                lowerText.contains("thums up") ||
-                lowerText.contains("mountain dew") ||
-                lowerText.contains("dr pepper") ||
-                lowerText.contains("carbonated water") ||
-                lowerText.contains("soda") ||
-                lowerName.contains("campa") ||
-                lowerName.contains("pepsi") ||
-                lowerName.contains("coca-cola") ||
-                lowerName.contains("coca cola") ||
-                lowerName.contains("sprite") ||
-                lowerName.contains("fanta")
-
-        val sodaSafeKeywords = setOf(
-            "flavor", "flavoring", "flavorings", "flavours", "natural flavor", "natural flavoring", "natural flavors", "artificial flavor", "artificial flavoring", "caramel", "color", "colour", "acid"
-        )
 
         val detectedIngredients = mutableListOf<DetectedIngredient>()
         val detectedECodes = mutableListOf<ECode>()
@@ -529,6 +502,7 @@ class HalalAnalysisEngine(
         }
 
         // 3. Check for explicit Haram keywords
+        val triggeredHaramKeywords = mutableSetOf<String>()
         for (rule in haramRules) {
             if (FuzzyStringMatcher.containsFuzzy(normalizedText, rule.keyword)) {
                 // Avoid false alarms on fatty alcohols like Cetyl alcohol or Stearyl alcohol when matching "alcohol"
@@ -563,7 +537,7 @@ class HalalAnalysisEngine(
                     continue
                 }
 
-                if (detectedIngredients.none { it.name.contains(rule.keyword, ignoreCase = true) }) {
+                if (triggeredHaramKeywords.add(rule.keyword.lowercase())) {
                     detectedIngredients.add(
                         DetectedIngredient(
                             name = rule.keyword.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() },
@@ -581,17 +555,17 @@ class HalalAnalysisEngine(
         }
 
         // 4. Check for explicit Mashbuh keywords
+        val triggeredMashbuhKeywords = mutableSetOf<String>()
         for (rule in mashbuhRules) {
             if (FuzzyStringMatcher.containsFuzzy(normalizedText, rule.keyword)) {
-                if (detectedIngredients.none { it.name.contains(rule.keyword, ignoreCase = true) }) {
-                    val isSodaSafeKeyword = isKnownHalalSoda && sodaSafeKeywords.any { rule.keyword.contains(it) || it.contains(rule.keyword) }
-                    val isQualifiedHalal = isQualifiedPlantOrHalal(normalizedText, rule.keyword) || isCertifiedHalal || isCertifiedVegan || isSodaSafeKeyword
+                if (triggeredMashbuhKeywords.add(rule.keyword.lowercase())) {
+                    val isQualifiedHalal = isQualifiedPlantOrHalal(normalizedText, rule.keyword) || isCertifiedHalal || isCertifiedVegan
 
                     if (isQualifiedHalal) {
-                        val reasonText = if (isSodaSafeKeyword) {
-                            "Permissible (Halal): Flavorings, colorings, or acidulants in standard non-alcoholic soft drinks are purely plant/synthetic based."
+                        val reasonText = if (isCertifiedHalal || isCertifiedVegan) {
+                            "Verified by certified product status. [${rule.fiqhRef}]"
                         } else {
-                            "Identified with certified plant/halal origin in formulation. [${rule.fiqhRef}]"
+                            "Identified with plant/halal origin in ingredient clause. [${rule.fiqhRef}]"
                         }
                         detectedIngredients.add(
                             DetectedIngredient(
@@ -695,17 +669,13 @@ class HalalAnalysisEngine(
         } else if (isCertifiedHalal) {
             overallStatus = IngredientStatus.HALAL
             statusSummary = "100% Halal Certified by recognized authority (${certifierName ?: "Accredited Halal Agency"}). All ingredients and processing comply with Islamic Shariah."
-        } else if (rawText.isNotBlank() && rawText.length > 5 && haramCount == 0 && mashbuhCount == 0) {
+        } else if (isCertifiedVegan) {
             overallStatus = IngredientStatus.HALAL
-            statusSummary = when (category) {
-                ProductCategory.COSMETICS -> "No harmful or prohibited substances detected. Safe for Halal personal care by default permissibility (الأصل في الأشياء الإباحة)."
-                ProductCategory.PHARMACEUTICALS -> "No doubtful or animal-derived excipients detected. Formulation appears compliant with Halal guidelines by default permissibility (الأصل في الأشياء الإباحة)."
-                ProductCategory.FOOD -> "No Haram or Mashbuh ingredients detected. All identified ingredients comply with Shariah. Default permissibility (الأصل في الأشياء الإباحة) applies."
-            }
+            statusSummary = "100% Certified Vegan/Vegetarian. Free from animal derivatives and slaughter requirements."
         } else if (detectedIngredients.isNotEmpty() && detectedIngredients.all { it.status == IngredientStatus.HALAL }) {
             overallStatus = IngredientStatus.HALAL
             statusSummary = when (category) {
-                ProductCategory.COSMETICS -> "All detected cosmetic ingredients are plant-based, synthetic, or pure (Tahir). Safe for Halal personal care."
+                ProductCategory.COSMETICS -> "All identified cosmetic ingredients are plant-based, synthetic, or pure (Tahir). Safe for Halal personal care."
                 ProductCategory.PHARMACEUTICALS -> "Formulation ingredients and excipients appear compliant with Halal guidelines."
                 ProductCategory.FOOD -> "All identified ingredients and food additives are recognized as Halal, plant-based, or synthetic. Default permissibility (الأصل في الأشياء الإباحة) applies."
             }
@@ -759,15 +729,32 @@ class HalalAnalysisEngine(
     }
 
     private fun isQualifiedPlantOrHalal(text: String, keyword: String): Boolean {
-        val lower = text.lowercase()
-        val plantIndicators = listOf("plant", "vegetable", "vegetarian", "vegan", "soy", "soya", "sunflower", "halal", "kosher", "bovine halal", "beef halal", "fish", "marine", "palm")
-        val index = lower.indexOf(keyword.lowercase())
-        if (index < 0) return false
+        val lowerKeyword = keyword.lowercase(Locale.ROOT).trim()
+        if (lowerKeyword.isEmpty()) return false
 
-        val start = maxOf(0, index - 35)
-        val end = minOf(lower.length, index + keyword.length + 35)
-        val snippet = lower.substring(start, end)
+        val keywordBoundary = Regex("""(?i)(^|[^a-z0-9])${Regex.escape(lowerKeyword)}([^a-z0-9]|$)""")
+        val clauses = text.lowercase(Locale.ROOT)
+            .split(Regex("[,;\\n.]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
 
-        return plantIndicators.any { snippet.contains(it) }
+        val matchingClauses = clauses.filter { keywordBoundary.containsMatchIn(it) }
+        if (matchingClauses.isEmpty()) return false
+
+        val disqualifiers = Regex(
+            """\b(not\s+halal|non[-\s]?halal|not\s+vegan|non[-\s]?vegan|not\s+suitable\s+for\s+vegan|not\s+vegetarian|non[-\s]?vegetarian|not\s+suitable\s+for\s+vegetarian|not\s+plant|porcine|swine|pork|lard|animal)\b"""
+        )
+        val plantOrOriginRegex = Regex(
+            """\b(plant|vegetable|vegetarian|vegan|soy|soya|sunflower|rapeseed|palm|coconut|fish|marine)\b"""
+        )
+        val positiveHalalRegex = Regex(
+            """(?<!not[\s-])(?<!non[\s-])(?<!no[\s-])\b(bovine\s+halal|halal\s+bovine|beef\s+halal|halal\s+beef|certified\s+halal|halal\s+certified|halal)\b"""
+        )
+
+        // Every clause mentioning this ingredient must be safely qualified without negative/animal contradictions
+        return matchingClauses.all { clause ->
+            !disqualifiers.containsMatchIn(clause) &&
+                (plantOrOriginRegex.containsMatchIn(clause) || positiveHalalRegex.containsMatchIn(clause))
+        }
     }
 }

@@ -2,59 +2,83 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.ProfilePreferencesRepository
 import com.example.model.UserProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-class ProfileViewModel : ViewModel() {
+class ProfileViewModel(
+    private val profileRepository: ProfilePreferencesRepository? = null
+) : ViewModel() {
 
     private val _userProfile = MutableStateFlow(UserProfile())
     val userProfile: StateFlow<UserProfile> = _userProfile.asStateFlow()
 
-    fun togglePeanuts(avoid: Boolean) = _userProfile.update { it.copy(avoidPeanuts = avoid) }
-    fun toggleGluten(avoid: Boolean) = _userProfile.update { it.copy(avoidGluten = avoid) }
-    fun toggleDairy(avoid: Boolean) = _userProfile.update { it.copy(avoidDairy = avoid) }
-    fun toggleSoy(avoid: Boolean) = _userProfile.update { it.copy(avoidSoy = avoid) }
-    fun toggleEggs(avoid: Boolean) = _userProfile.update { it.copy(avoidEggs = avoid) }
-    fun toggleFish(avoid: Boolean) = _userProfile.update { it.copy(avoidFish = avoid) }
-    fun toggleShellfish(avoid: Boolean) = _userProfile.update { it.copy(avoidShellfish = avoid) }
-    fun toggleTreeNuts(avoid: Boolean) = _userProfile.update { it.copy(avoidTreeNuts = avoid) }
+    init {
+        profileRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.userProfileFlow.collect { saved ->
+                    _userProfile.value = saved
+                }
+            }
+        }
+    }
 
-    fun toggleVegan(enabled: Boolean) = _userProfile.update {
+    private fun updateAndPersist(transform: (UserProfile) -> UserProfile) {
+        _userProfile.update(transform)
+        profileRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.updateProfile(transform)
+            }
+        }
+    }
+
+    fun togglePeanuts(avoid: Boolean) = updateAndPersist { it.copy(avoidPeanuts = avoid) }
+    fun toggleGluten(avoid: Boolean) = updateAndPersist { it.copy(avoidGluten = avoid) }
+    fun toggleDairy(avoid: Boolean) = updateAndPersist { it.copy(avoidDairy = avoid) }
+    fun toggleSoy(avoid: Boolean) = updateAndPersist { it.copy(avoidSoy = avoid) }
+    fun toggleEggs(avoid: Boolean) = updateAndPersist { it.copy(avoidEggs = avoid) }
+    fun toggleFish(avoid: Boolean) = updateAndPersist { it.copy(avoidFish = avoid) }
+    fun toggleShellfish(avoid: Boolean) = updateAndPersist { it.copy(avoidShellfish = avoid) }
+    fun toggleTreeNuts(avoid: Boolean) = updateAndPersist { it.copy(avoidTreeNuts = avoid) }
+
+    fun toggleVegan(enabled: Boolean) = updateAndPersist {
         it.copy(isVegan = enabled, isVegetarian = if (enabled) false else it.isVegetarian)
     }
 
-    fun toggleVegetarian(enabled: Boolean) = _userProfile.update {
+    fun toggleVegetarian(enabled: Boolean) = updateAndPersist {
         it.copy(isVegetarian = enabled, isVegan = if (enabled) false else it.isVegan)
     }
 
-    fun toggleStrictMashbuh(strict: Boolean) = _userProfile.update {
+    fun toggleStrictMashbuh(strict: Boolean) = updateAndPersist {
         it.copy(strictMashbuhAsHaram = strict)
     }
 
-    fun toggleVibration(enabled: Boolean) = _userProfile.update {
+    fun toggleVibration(enabled: Boolean) = updateAndPersist {
         it.copy(vibrationOnScan = enabled)
     }
 
-    fun toggleSound(enabled: Boolean) = _userProfile.update {
+    fun toggleSound(enabled: Boolean) = updateAndPersist {
         it.copy(soundOnScan = enabled)
     }
 
-    fun toggleOfflinePriority(enabled: Boolean) = _userProfile.update {
+    fun toggleOfflinePriority(enabled: Boolean) = updateAndPersist {
         it.copy(offlinePriority = enabled)
     }
 
-    fun toggleHighContrast(enabled: Boolean) = _userProfile.update {
+    fun toggleHighContrast(enabled: Boolean) = updateAndPersist {
         it.copy(highContrastVerdict = enabled)
     }
 
-    fun changeFiqhSchool(school: String) = _userProfile.update {
+    fun changeFiqhSchool(school: String) = updateAndPersist {
         it.copy(fiqhSchool = school)
     }
 
-    fun enableAllCommonAllergens() = _userProfile.update {
+    fun enableAllCommonAllergens() = updateAndPersist {
         it.copy(
             avoidPeanuts = true,
             avoidGluten = true,
@@ -67,7 +91,7 @@ class ProfileViewModel : ViewModel() {
         )
     }
 
-    fun clearAllAllergens() = _userProfile.update {
+    fun clearAllAllergens() = updateAndPersist {
         it.copy(
             avoidPeanuts = false,
             avoidGluten = false,
@@ -80,14 +104,16 @@ class ProfileViewModel : ViewModel() {
         )
     }
 
-    fun resetToDefaults() = _userProfile.update {
+    fun resetToDefaults() = updateAndPersist {
         UserProfile()
     }
 
-    class Factory : ViewModelProvider.Factory {
+    class Factory(
+        private val profileRepository: ProfilePreferencesRepository? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return ProfileViewModel() as T
+            return ProfileViewModel(profileRepository) as T
         }
     }
 }

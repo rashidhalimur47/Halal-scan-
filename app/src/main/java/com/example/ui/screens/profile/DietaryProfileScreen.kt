@@ -1,5 +1,6 @@
 package com.example.ui.screens.profile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -15,35 +16,45 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Eco
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PhonelinkRing
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.ui.components.SkeuoButton
+import com.example.ui.components.SkeuoIconButton
+import com.example.ui.components.SkeuoOutlinedButton
+import com.example.ui.components.SkeuoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,28 +73,37 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material3.HorizontalDivider
 import com.example.model.UserProfile
 import com.example.ui.theme.EmeraldContainer
-import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GoldContainer
 import com.example.ui.theme.GoldLight
+import com.example.ui.theme.MatteBorderSubtle
+import com.example.ui.theme.MatteCardSurface
+import com.example.ui.theme.MatteSlateSurface
 import com.example.ui.viewmodel.ProfileViewModel
 
 @Composable
 fun DietaryProfileScreen(
     viewModel: ProfileViewModel,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    if (onBack != null) {
+        BackHandler(onBack = onBack)
+    }
+
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     var showResetDialog by remember { mutableStateOf(false) }
     var isFiqhGuideExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().testTag("dietary_profile_screen"),
+        containerColor = Color.Transparent,
         topBar = {
-            SettingsTopBar()
+            SettingsTopBar(onBack = onBack)
         }
     ) { innerPadding ->
         Column(
@@ -97,7 +117,13 @@ fun DietaryProfileScreen(
             // 1. Hadith & Core Principle Banner
             IslamicHadithHeaderCard()
 
-            // 2. Islamic Scrutiny Option (Strict vs Standard Doubtful items)
+            // 2. Islamic Fiqh School (Madhhab) Selection
+            FiqhSchoolSelectionCard(
+                selectedSchool = userProfile.fiqhSchool,
+                onSelectSchool = { viewModel.changeFiqhSchool(it) }
+            )
+
+            // 3. Islamic Scrutiny Option (Strict vs Standard Doubtful items)
             IslamicScrutinyCard(
                 userProfile = userProfile,
                 onToggleStrict = { viewModel.toggleStrictMashbuh(it) },
@@ -105,17 +131,34 @@ fun DietaryProfileScreen(
                 onToggleFiqhGuide = { isFiqhGuideExpanded = !isFiqhGuideExpanded }
             )
 
-            // 3. Scanner Experience (Vibration & Sound Feedback)
+            // 4. Allergen Alerts Configuration
+            AllergenAlertsCard(
+                userProfile = userProfile,
+                viewModel = viewModel
+            )
+
+            // 5. Lifestyle & Offline Priority Preferences
+            LifestyleAndOfflineCard(
+                userProfile = userProfile,
+                onToggleVegan = { viewModel.toggleVegan(it) },
+                onToggleVegetarian = { viewModel.toggleVegetarian(it) },
+                onToggleOfflinePriority = { viewModel.toggleOfflinePriority(it) }
+            )
+
+            // 6. Scanner Experience (Vibration & Sound Feedback)
             ScannerPreferencesCard(
                 userProfile = userProfile,
                 onToggleVibration = { viewModel.toggleVibration(it) },
                 onToggleSound = { viewModel.toggleSound(it) }
             )
 
-            // 4. Clean Reset Button
-            OutlinedButton(
+            // 4. Skeuomorphic Reset Button
+            SkeuoOutlinedButton(
                 onClick = { showResetDialog = true },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(50),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                depth = 1.5.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
@@ -165,18 +208,24 @@ fun DietaryProfileScreen(
                 )
             },
             confirmButton = {
-                Button(
+                SkeuoButton(
                     onClick = {
                         viewModel.resetToDefaults()
                         showResetDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(50),
+                    depth = 2.dp
                 ) {
                     Text("Yes, Reset", fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
+                SkeuoTextButton(
+                    onClick = { showResetDialog = false },
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ) {
                     Text("Cancel")
                 }
             },
@@ -187,51 +236,68 @@ fun DietaryProfileScreen(
 }
 
 @Composable
-private fun SettingsTopBar() {
+private fun SettingsTopBar(onBack: (() -> Unit)? = null) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        shadowElevation = 1.dp
+        color = MatteSlateSurface
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(EmeraldPrimary, EmeraldDark)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = "Settings",
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
+                if (onBack != null) {
+                    SkeuoIconButton(
+                        onClick = onBack,
+                        isDarkSurface = true,
+                        containerColor = Color(0xFF1B2E3C),
+                        contentColor = Color.White,
+                        capSize = 40.dp,
+                        modifier = Modifier.testTag("dietary_profile_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(EmeraldContainer)
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Tune,
+                            contentDescription = "Dietary Profile",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                }
+                Column {
+                    Text(
+                        text = "Dietary & Fiqh Profile",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Fiqh Rules, Allergens & Offline Preferences",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Settings",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Halal Verification & Scanner Configuration",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            HorizontalDivider(thickness = 1.dp, color = MatteBorderSubtle)
         }
     }
 }
@@ -239,9 +305,9 @@ private fun SettingsTopBar() {
 @Composable
 private fun IslamicHadithHeaderCard() {
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = GoldContainer.copy(alpha = 0.45f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, GoldLight.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(16.dp),
+        color = GoldContainer,
+        border = androidx.compose.foundation.BorderStroke(1.dp, GoldLight.copy(alpha = 0.4f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -251,7 +317,7 @@ private fun IslamicHadithHeaderCard() {
             Icon(
                 imageVector = Icons.Default.Shield,
                 contentDescription = null,
-                tint = GoldAccent,
+                tint = GoldLight,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.height(8.dp))
@@ -259,7 +325,7 @@ private fun IslamicHadithHeaderCard() {
                 text = "« دَعْ مَا يَرِيبُكَ إِلَى مَا لَا يَرِيبُكَ »",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF78350F),
+                color = Color(0xFFFDE68A),
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -267,14 +333,14 @@ private fun IslamicHadithHeaderCard() {
                 text = "\"Leave that which makes you doubt for that which does not make you doubt.\"",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF92400E),
+                color = Color(0xFFF1F5F9),
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "— Prophet Muhammad ﷺ (Sunan an-Nasa'i 5711)",
+                text = "— Prophet Muhammad (Sunan an-Nasa'i 5711)",
                 fontSize = 11.sp,
-                color = Color(0xFFB45309),
+                color = GoldLight,
                 textAlign = TextAlign.Center
             )
         }
@@ -289,14 +355,14 @@ private fun IslamicScrutinyCard(
     onToggleFiqhGuide: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
         modifier = Modifier
             .fillMaxWidth()
             .border(
                 1.dp,
-                if (userProfile.strictMashbuhAsHaram) EmeraldPrimary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                RoundedCornerShape(20.dp)
+                if (userProfile.strictMashbuhAsHaram) EmeraldPrimary.copy(alpha = 0.55f) else MatteBorderSubtle,
+                RoundedCornerShape(16.dp)
             )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -480,11 +546,11 @@ private fun ScannerPreferencesCard(
     onToggleSound: (Boolean) -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+            .border(1.dp, MatteBorderSubtle, RoundedCornerShape(16.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -531,11 +597,250 @@ private fun ScannerPreferencesCard(
             Spacer(modifier = Modifier.height(6.dp))
 
             PreferenceSwitchItem(
-                icon = Icons.Default.VolumeUp,
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
                 title = "Auditory Feedback Beep",
                 description = "Plays a subtle tone upon displaying ingredient analysis.",
                 checked = userProfile.soundOnScan,
                 onCheckedChange = onToggleSound
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FiqhSchoolSelectionCard(
+    selectedSchool: String,
+    onSelectSchool: (String) -> Unit
+) {
+    val schools = listOf("Hanafi", "Shafi'i", "Maliki", "Hanbali")
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MatteBorderSubtle, RoundedCornerShape(16.dp))
+            .testTag("fiqh_school_selector")
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(EmeraldContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MenuBook,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "Islamic School of Thought (Madhhab)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Used by Shariah AI analysis and seafood/enzyme advisories",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                schools.forEach { school ->
+                    val isSelected = selectedSchool.equals(school, ignoreCase = true)
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectSchool(school) },
+                        label = {
+                            Text(
+                                text = school,
+                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MatteSlateSurface,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedContainerColor = EmeraldContainer,
+                            selectedLabelColor = EmeraldPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = MatteBorderSubtle,
+                            selectedBorderColor = EmeraldPrimary
+                        ),
+                        modifier = Modifier.testTag("fiqh_chip_${school.lowercase()}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllergenAlertsCard(
+    userProfile: UserProfile,
+    viewModel: ProfileViewModel
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MatteBorderSubtle, RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(EmeraldContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.HealthAndSafety,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Personal Allergen Alerts",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Flags allergens even on Halal products",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SkeuoTextButton(
+                        onClick = { viewModel.enableAllCommonAllergens() },
+                        contentColor = EmeraldPrimary
+                    ) {
+                        Text("All", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    SkeuoTextButton(
+                        onClick = { viewModel.clearAllAllergens() },
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    ) {
+                        Text("Clear", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            AllergenToggleRow("Peanuts", userProfile.avoidPeanuts, "allergen_peanuts_switch") { viewModel.togglePeanuts(it) }
+            AllergenToggleRow("Gluten / Wheat", userProfile.avoidGluten, "allergen_gluten_switch") { viewModel.toggleGluten(it) }
+            AllergenToggleRow("Dairy / Milk / Lactose", userProfile.avoidDairy, "allergen_dairy_switch") { viewModel.toggleDairy(it) }
+            AllergenToggleRow("Soy / Soya", userProfile.avoidSoy, "allergen_soy_switch") { viewModel.toggleSoy(it) }
+            AllergenToggleRow("Eggs / Albumin", userProfile.avoidEggs, "allergen_eggs_switch") { viewModel.toggleEggs(it) }
+            AllergenToggleRow("Fish", userProfile.avoidFish, "allergen_fish_switch") { viewModel.toggleFish(it) }
+            AllergenToggleRow("Shellfish / Crustaceans", userProfile.avoidShellfish, "allergen_shellfish_switch") { viewModel.toggleShellfish(it) }
+            AllergenToggleRow("Tree Nuts (Almonds, Hazelnuts, etc.)", userProfile.avoidTreeNuts, "allergen_treenuts_switch") { viewModel.toggleTreeNuts(it) }
+        }
+    }
+}
+
+@Composable
+private fun AllergenToggleRow(
+    label: String,
+    checked: Boolean,
+    tag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = EmeraldPrimary,
+                checkedTrackColor = EmeraldContainer
+            ),
+            modifier = Modifier.testTag(tag)
+        )
+    }
+}
+
+@Composable
+private fun LifestyleAndOfflineCard(
+    userProfile: UserProfile,
+    onToggleVegan: (Boolean) -> Unit,
+    onToggleVegetarian: (Boolean) -> Unit,
+    onToggleOfflinePriority: (Boolean) -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MatteCardSurface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MatteBorderSubtle, RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            PreferenceSwitchItem(
+                icon = Icons.Default.Eco,
+                title = "Vegan Filter",
+                description = "Alerts if dairy, eggs, honey, gelatin, or animal derivatives appear.",
+                checked = userProfile.isVegan,
+                onCheckedChange = onToggleVegan
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            PreferenceSwitchItem(
+                icon = Icons.Default.Eco,
+                title = "Vegetarian Filter",
+                description = "Alerts on meat, gelatin, animal rennet, or animal fat derivatives.",
+                checked = userProfile.isVegetarian,
+                onCheckedChange = onToggleVegetarian
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            PreferenceSwitchItem(
+                icon = Icons.Default.CloudOff,
+                title = "Offline-First Priority",
+                description = "Prefer cached local scan history when available before querying remote APIs.",
+                checked = userProfile.offlinePriority,
+                onCheckedChange = onToggleOfflinePriority
             )
         }
     }

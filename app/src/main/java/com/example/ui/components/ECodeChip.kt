@@ -39,11 +39,35 @@ fun ECodeChip(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val (dotColor, bgColor, borderColor) = when (eCode.status) {
-        IngredientStatus.HALAL -> Triple(StatusHalalGreen, StatusHalalGreenBg, StatusHalalGreenBorder)
-        IngredientStatus.HARAM -> Triple(StatusHaramRed, StatusHaramRedBg, StatusHaramRedBorder)
-        IngredientStatus.MASHBUH -> Triple(StatusMashbuhAmber, StatusMashbuhAmberBg, StatusMashbuhAmberBorder)
-        IngredientStatus.UNKNOWN -> Triple(Color.Gray, Color(0xFFF1F5F9), Color(0xFFCBD5E1))
+    val (dotColor, bgColor, borderColor, textColor, subtextColor) = when (eCode.status) {
+        IngredientStatus.HALAL -> Tuple5(
+            Color(0xFF34D399),
+            Color(0xFF064E3B).copy(alpha = 0.35f),
+            Color(0xFF059669).copy(alpha = 0.5f),
+            Color.White,
+            Color(0xFF6EE7B7)
+        )
+        IngredientStatus.HARAM -> Tuple5(
+            Color(0xFFEF4444),
+            Color(0xFF7F1D1D).copy(alpha = 0.35f),
+            Color(0xFFDC2626).copy(alpha = 0.5f),
+            Color.White,
+            Color(0xFFFCA5A5)
+        )
+        IngredientStatus.MASHBUH -> Tuple5(
+            Color(0xFFF59E0B),
+            Color(0xFF78350F).copy(alpha = 0.35f),
+            Color(0xFFD97706).copy(alpha = 0.5f),
+            Color.White,
+            Color(0xFFFDE68A)
+        )
+        IngredientStatus.UNKNOWN -> Tuple5(
+            Color(0xFF94A3B8),
+            Color(0xFF1E293B).copy(alpha = 0.5f),
+            Color(0xFF475569).copy(alpha = 0.5f),
+            Color.White,
+            Color(0xFF94A3B8)
+        )
     }
 
     Row(
@@ -66,15 +90,17 @@ fun ECodeChip(
             text = eCode.code,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
-            color = Color(0xFF1E293B)
+            color = textColor
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = eCode.name,
             fontSize = 12.sp,
-            color = Color(0xFF475569),
+            color = subtextColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
 }
+
+private data class Tuple5<A, B, C, D, E>(val first: A, val second: B, val third: C, val fourth: D, val fifth: E)

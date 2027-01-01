@@ -9,31 +9,41 @@ object FuzzyStringMatcher {
      */
     fun normalizeOcrText(input: String): String {
         return input
-            // Normalize E-codes e.g., E471, E-471, E 471, E-I20
+            // Normalize E-codes e.g., E471, E-471, E 471, E-I20 (require at least 1 real digit)
             .replace(Regex("""(?i)\bE\s*[-–—]?\s*([0-9IlSOoBZA]{3,4}[a-z]?)\b""")) { matchResult ->
-                val codeBody = matchResult.groupValues[1]
-                    .replace('I', '1')
-                    .replace('l', '1')
-                    .replace('S', '5')
-                    .replace('O', '0')
-                    .replace('o', '0')
-                    .replace('B', '8')
-                    .replace('Z', '2')
-                    .replace('A', '4')
-                "E$codeBody"
+                val rawBody = matchResult.groupValues[1]
+                if (rawBody.none { it.isDigit() }) {
+                    matchResult.value
+                } else {
+                    val codeBody = rawBody
+                        .replace('I', '1')
+                        .replace('l', '1')
+                        .replace('S', '5')
+                        .replace('O', '0')
+                        .replace('o', '0')
+                        .replace('B', '8')
+                        .replace('Z', '2')
+                        .replace('A', '4')
+                    "E$codeBody"
+                }
             }
-            // Normalize INS codes e.g. INS 471, INS-471, INS471
+            // Normalize INS codes e.g. INS 471, INS-471, INS471 (require at least 1 real digit)
             .replace(Regex("""(?i)\bINS\s*[-–—]?\s*([0-9IlSOoBZA]{3,4}[a-z]?)\b""")) { matchResult ->
-                val codeBody = matchResult.groupValues[1]
-                    .replace('I', '1')
-                    .replace('l', '1')
-                    .replace('S', '5')
-                    .replace('O', '0')
-                    .replace('o', '0')
-                    .replace('B', '8')
-                    .replace('Z', '2')
-                    .replace('A', '4')
-                "E$codeBody"
+                val rawBody = matchResult.groupValues[1]
+                if (rawBody.none { it.isDigit() }) {
+                    matchResult.value
+                } else {
+                    val codeBody = rawBody
+                        .replace('I', '1')
+                        .replace('l', '1')
+                        .replace('S', '5')
+                        .replace('O', '0')
+                        .replace('o', '0')
+                        .replace('B', '8')
+                        .replace('Z', '2')
+                        .replace('A', '4')
+                    "E$codeBody"
+                }
             }
             // Normalize parenthesized codes e.g. (471) or (120) or (428) when preceded by emulsifier/thickener/gelling/colour/stabilizer
             .replace(Regex("""(?i)\b(emulsifier|stabilizer|gelling agent|thickener|colour|color|preservative|antioxidant|flavour enhancer)\s*[:(]\s*([0-9]{3,4}[a-z]?)\s*\)?""")) { matchResult ->
@@ -94,24 +104,29 @@ object FuzzyStringMatcher {
         val boundaryRegex = Regex("""(?i)(^|[^a-zA-Z0-9])$escapedTarget([^a-zA-Z0-9]|$)""")
         val matchResult = boundaryRegex.find(lowerText)
         if (matchResult != null) {
-            val matchIndex = matchResult.range.first
-            val startIndex = maxOf(0, matchIndex - 20)
-            val snippetBefore = lowerText.substring(startIndex, matchIndex)
-            val endIndex = minOf(lowerText.length, matchIndex + matchResult.value.length + 20)
-            val snippetAfter = lowerText.substring(matchIndex + matchResult.value.length, endIndex)
+            val matchStart = matchResult.range.first
+            val matchEnd = matchResult.range.last + 1
+            val startIndex = maxOf(0, matchStart - 30)
+            val snippetBefore = lowerText.substring(startIndex, matchStart).trim()
+            val endIndex = minOf(lowerText.length, matchEnd + 30)
+            val snippetAfter = lowerText.substring(matchEnd, endIndex).trim()
 
             val isTargetNegation = lowerTarget.contains("free") || lowerTarget.contains("no ") || lowerTarget.contains("without")
 
             if (!isTargetNegation) {
                 // Check if preceded by negation terms
-                val precededByNegation = listOf(
-                    "no ", "without ", "free from ", "free-from ", "0% ", "zero ", "non ", "non-", "not containing ", "contains no "
-                ).any { snippetBefore.endsWith(it) || snippetBefore.contains(it + lowerTarget) }
+                val negationPrefixes = listOf(
+                    "no", "without", "free from", "free-from", "0%", "zero", "non", "non-", "not containing", "contains no"
+                )
+                val precededByNegation = negationPrefixes.any { neg ->
+                    snippetBefore.endsWith(neg) || snippetBefore.endsWith("$neg ") || snippetBefore.endsWith("$neg-")
+                }
 
                 // Check if followed by negation terms
-                val followedByNegation = listOf(
-                    "-free", " free"
-                ).any { snippetAfter.startsWith(it) }
+                val negationSuffixes = listOf("-free", "free", "-less", "less")
+                val followedByNegation = negationSuffixes.any { neg ->
+                    snippetAfter.startsWith(neg) || snippetAfter.startsWith(" $neg")
+                }
 
                 if (precededByNegation || followedByNegation) {
                     return false

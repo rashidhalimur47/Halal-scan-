@@ -35,16 +35,16 @@ fun AllergenAlertBanner(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFFFFF7ED))
-            .border(1.dp, Color(0xFFFDBA74), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x38451A03))
+            .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(14.dp))
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = Icons.Default.WarningAmber,
                 contentDescription = "Allergen Warning",
-                tint = Color(0xFFC2410C),
+                tint = Color(0xFFFBBF24),
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -52,7 +52,7 @@ fun AllergenAlertBanner(
                 text = "Dietary / Allergen Flag",
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = Color(0xFF9A3412)
+                color = Color(0xFFFDE68A)
             )
         }
 
@@ -61,7 +61,7 @@ fun AllergenAlertBanner(
             Text(
                 text = "Matches your personal allergen profile: " + allergenAlerts.joinToString(", "),
                 fontSize = 13.sp,
-                color = Color(0xFF7C2D12),
+                color = Color(0xFFFEF3C7),
                 fontWeight = FontWeight.Medium
             )
         }
@@ -72,7 +72,7 @@ fun AllergenAlertBanner(
                 Text(
                     text = "• $alert",
                     fontSize = 12.sp,
-                    color = Color(0xFF9A3412)
+                    color = Color(0xFFFDE68A)
                 )
             }
         }

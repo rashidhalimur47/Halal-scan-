@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -48,30 +47,29 @@ fun StatusBadge(
     modifier: Modifier = Modifier,
     isLarge: Boolean = false
 ) {
-    val isDark = isSystemInDarkTheme()
     val (bgColor, borderColor, textColor, icon) = when (status) {
         IngredientStatus.HALAL -> Quad(
-            if (isDark) Color(0xFF064E3B).copy(alpha = 0.4f) else StatusHalalGreenBg,
-            if (isDark) Color(0xFF059669).copy(alpha = 0.5f) else StatusHalalGreenBorder,
-            if (isDark) Color(0xFF34D399) else StatusHalalGreen,
+            Color(0xFF064E3B).copy(alpha = 0.5f),
+            Color(0xFF059669).copy(alpha = 0.6f),
+            Color(0xFF34D399),
             Icons.Default.CheckCircle
         )
         IngredientStatus.HARAM -> Quad(
-            if (isDark) Color(0xFF7F1D1D).copy(alpha = 0.4f) else StatusHaramRedBg,
-            if (isDark) Color(0xFFDC2626).copy(alpha = 0.5f) else StatusHaramRedBorder,
-            if (isDark) Color(0xFFFCA5A5) else StatusHaramRed,
+            Color(0xFF7F1D1D).copy(alpha = 0.5f),
+            Color(0xFFDC2626).copy(alpha = 0.6f),
+            Color(0xFFFCA5A5),
             Icons.Default.Close
         )
         IngredientStatus.MASHBUH -> Quad(
-            if (isDark) Color(0xFF78350F).copy(alpha = 0.4f) else StatusMashbuhAmberBg,
-            if (isDark) Color(0xFFD97706).copy(alpha = 0.5f) else StatusMashbuhAmberBorder,
-            if (isDark) Color(0xFFFCD34D) else StatusMashbuhAmber,
+            Color(0xFF78350F).copy(alpha = 0.5f),
+            Color(0xFFD97706).copy(alpha = 0.6f),
+            Color(0xFFFCD34D),
             Icons.Default.Warning
         )
         IngredientStatus.UNKNOWN -> Quad(
-            if (isDark) Color(0xFF374151).copy(alpha = 0.4f) else StatusUnknownGrayBg,
-            if (isDark) Color(0xFF4B5563).copy(alpha = 0.5f) else StatusUnknownGray.copy(alpha = 0.3f),
-            if (isDark) Color(0xFFD1D5DB) else StatusUnknownGray,
+            Color(0xFF374151).copy(alpha = 0.5f),
+            Color(0xFF4B5563).copy(alpha = 0.6f),
+            Color(0xFFD1D5DB),
             Icons.Default.Help
         )
     }

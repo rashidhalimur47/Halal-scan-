@@ -1,40 +1,40 @@
-# Preserve line numbers and source file names for crash logging
+# Preserve line numbers for retraceable crash stack traces while obfuscating file names
 -keepattributes SourceFile,LineNumberTable
--keepattributes Signature,InnerClasses,EnclosingMethod,AnnotationDefault,RuntimeVisibleAnnotations
+-renamesourcefileattribute SourceFile
 
-# Retrofit specific rules
--keep class retrofit2.** { *; }
+# Required attributes for Retrofit, Moshi, and Kotlin reflection
+-keepattributes Signature,InnerClasses,EnclosingMethod,AnnotationDefault,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations
+
+# Moshi: keep @JsonClass DTOs, generated adapters, and @Json field names
+# (Retrofit, OkHttp, Moshi, Room, Billing, AdMob, and ML Kit include their own
+# consumer ProGuard rules in their AARs, so avoid blanket -keep rules that lower
+# R8 obfuscation percentage in Google Play Console.)
+-keep @com.squareup.moshi.JsonClass class * { *; }
 -keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+}
+-keep class **JsonAdapter {
+    public <init>(com.squareup.moshi.Moshi);
+}
+
+# Retrofit: preserve HTTP service interface method annotations
+-keepclassmembers interface * {
     @retrofit2.http.** <methods>;
 }
 
-# OkHttp rules
--keepattributes Signature
--keepattributes *Annotation*
--keep class okhttp3.** { *; }
--keep interface okhttp3.** { *; }
--dontwarn okhttp3.**
-
-# Moshi specific rules
--keep class com.squareup.moshi.** { *; }
--keepclassmembers class * {
-    @com.squareup.moshi.Json *;
+# Room: keep Database subclass and @Entity constructors/fields
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
 }
--keep class * extends com.squareup.moshi.JsonAdapter
--keep class * implements com.squareup.moshi.JsonAdapter
-
-# Keep our project models, DTOs, and Room entities
--keep class com.example.model.** { *; }
--keep class com.example.data.local.entity.** { *; }
-
-# Room database rules
--keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class * { *; }
 -dontwarn androidx.room.**
 
-# Google Play Billing rules
--keep class com.android.billingclient.** { *; }
--keep class com.android.vending.billing.** { *; }
+# OkHttp optional platform warnings
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
 
-# Google ML Kit rules
--keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.vision.** { *; }
+# Google Play / Billing AIDL interfaces
+-keep class com.android.vending.billing.** { *; }

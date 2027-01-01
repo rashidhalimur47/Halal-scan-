@@ -8,6 +8,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.with
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,13 +35,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.EmeraldDark
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldSoft
 import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.MatteBorderSubtle
+import com.example.ui.theme.MintGreenGlow
+import com.example.ui.theme.TextPrimaryDark
+import com.example.ui.theme.TextSecondaryDark
 
 data class OnboardingPageData(
     val title: String,
@@ -77,179 +84,247 @@ fun OnboardingScreen(
         )
     }
 
-    Scaffold(
+    com.example.ui.components.GlassBackground(
         modifier = modifier
             .fillMaxSize()
-            .testTag("onboarding_screen_scaffold"),
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
-        Box(
+            .testTag("onboarding_screen_scaffold")
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.surface,
-                            MaterialTheme.colorScheme.surface,
-                            EmeraldPrimary.copy(alpha = 0.08f)
-                        )
-                    )
-                )
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(
+            // Top Brand Header
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Skip Button Row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (currentPage < pages.size - 1) {
-                        Text(
-                            text = "Skip",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = EmeraldPrimary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onFinished() }
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .minimumInteractiveComponentSize()
-                                .testTag("onboarding_skip_button")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(EmeraldPrimary.copy(alpha = 0.14f))
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.VerifiedUser,
+                            contentDescription = "Halal Scanner",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Halal Scanner",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimaryDark,
+                        letterSpacing = (-0.2).sp
+                    )
                 }
+            }
 
-                // Illustration & Text Slider Container with custom crossfade
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AnimatedContent(
-                        targetState = currentPage,
-                        transitionSpec = {
-                            fadeIn(animationSpec = tween(400)) with fadeOut(animationSpec = tween(400))
-                        },
-                        modifier = Modifier.testTag("onboarding_pager")
-                    ) { pageIndex ->
-                        val page = pages[pageIndex]
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            // High fidelity illustration
-                            Box(
+            // Illustration & Text Slider Container
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = currentPage,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(320)) with fadeOut(animationSpec = tween(320))
+                    },
+                    modifier = Modifier.testTag("onboarding_pager")
+                ) { pageIndex ->
+                    val page = pages[pageIndex]
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (pageIndex == 0) {
+                            com.example.ui.components.GlassAndGreenHeroCard(
+                                modifier = Modifier.padding(bottom = 12.dp),
+                                onNextClick = { currentPage = 1 }
+                            )
+                        } else {
+                            com.example.ui.components.GlassCard(
                                 modifier = Modifier
-                                    .size(260.dp)
-                                    .padding(bottom = 24.dp),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                cornerRadius = 20.dp,
+                                hasLeafBadge = true
                             ) {
-                                when (page.illustrationType) {
-                                    IllustrationType.SCANNER -> ScannerIllustration()
-                                    IllustrationType.AI_DEEP_SEARCH -> AiIllustration()
-                                    IllustrationType.OFFLINE_DIRECTORY -> DirectoryIllustration()
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(200.dp)
+                                            .padding(bottom = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        when (page.illustrationType) {
+                                            IllustrationType.SCANNER -> ScannerIllustration()
+                                            IllustrationType.AI_DEEP_SEARCH -> AiIllustration()
+                                            IllustrationType.OFFLINE_DIRECTORY -> DirectoryIllustration()
+                                        }
+                                    }
+
+                                    Text(
+                                        text = page.title,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimaryDark,
+                                        textAlign = TextAlign.Center,
+                                        letterSpacing = (-0.2).sp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+
+                                    Text(
+                                        text = page.description,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = TextSecondaryDark,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 20.sp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp)
+                                    )
                                 }
                             }
+                        }
 
-                            // Content Details
-                            Text(
-                                text = page.title,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-
-                            Text(
-                                text = page.description,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Normal,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                                textAlign = TextAlign.Center,
-                                lineHeight = 22.sp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp)
+                        if (pageIndex == 0) {
+                            OnboardingStatsBadgesRow(
+                                modifier = Modifier.padding(top = 8.dp)
                             )
                         }
                     }
                 }
+            }
 
-                // Bottom Action & Indicator Area
-                Column(
+            // Bottom Action & Indicator Area
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .padding(bottom = 20.dp)
                 ) {
-                    // Page Indicator Dots
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 32.dp)
-                    ) {
-                        pages.forEachIndexed { index, _ ->
-                            val isSelected = index == currentPage
-                            val width by animateDpAsState(
-                                targetValue = if (isSelected) 24.dp else 8.dp,
-                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                            )
-                            val color by animateColorAsState(
-                                targetValue = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 4.dp)
-                                    .height(8.dp)
-                                    .width(width)
-                                    .clip(CircleShape)
-                                    .background(color)
-                            )
-                        }
-                    }
-
-                    // Bottom Navigation Button
-                    Button(
-                        onClick = {
-                            if (currentPage < pages.size - 1) {
-                                currentPage++
-                            } else {
-                                onFinished()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldPrimary,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .minimumInteractiveComponentSize()
-                            .testTag("onboarding_next_button")
-                    ) {
-                        Text(
-                            text = if (currentPage == pages.size - 1) "Get Started" else "Next",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
+                    pages.forEachIndexed { index, _ ->
+                        val isSelected = index == currentPage
+                        val width by animateDpAsState(
+                            targetValue = if (isSelected) 24.dp else 8.dp,
+                            animationSpec = tween(220)
+                        )
+                        val color by animateColorAsState(
+                            targetValue = if (isSelected) EmeraldPrimary else Color.White.copy(alpha = 0.20f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .height(6.dp)
+                                .width(width)
+                                .clip(CircleShape)
+                                .background(color)
                         )
                     }
+                }
+
+                com.example.ui.components.Bubbly3DButton(
+                    text = if (currentPage == pages.size - 1) "Get Started" else "Next",
+                    onClick = {
+                        if (currentPage < pages.size - 1) {
+                            currentPage++
+                        } else {
+                            onFinished()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                    testTag = "onboarding_next_button"
+                )
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun OnboardingStatsBadgesRow(
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .testTag("onboarding_stat_cards"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val stats = listOf(
+            Triple("Fast Scan", "Barcode & OCR", EmeraldPrimary),
+            Triple("Halal / Haram", "Sunni Guide", com.example.ui.theme.GoldLight),
+            Triple("Gemini AI", "Deep Analysis", MintGreenGlow)
+        )
+
+        stats.forEachIndexed { index, (value, label, accentColor) ->
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("onboarding_stat_card_$index")
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF101D25))
+                    .border(1.dp, MatteBorderSubtle, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 6.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = value,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextSecondaryDark,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 13.sp,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -300,34 +375,30 @@ fun ScannerIllustration() {
                 )
         )
 
-        // 2. Underlying Product Box Mockup
+        // 2. Dark Matte Product Box Preview
         Box(
             modifier = Modifier
-                .size(130.dp, 180.dp)
-                .offset(x = (-15).dp, y = 10.dp)
+                .size(130.dp, 176.dp)
+                .offset(x = (-14).dp, y = 8.dp)
                 .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.White, Color(0xFFF8FAFC))
-                    ),
+                    color = Color(0xFF0E1B23),
                     shape = RoundedCornerShape(12.dp)
                 )
-                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                .border(1.dp, MatteBorderSubtle, RoundedCornerShape(12.dp))
                 .padding(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
-                // Product Header Badge Mock
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.7f)
-                        .height(14.dp)
-                        .background(EmeraldSoft.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
+                        .fillMaxWidth(0.65f)
+                        .height(10.dp)
+                        .background(EmeraldPrimary.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
                 )
-                
-                // Simulated Barcode inside the package
+
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(48.dp)
                 ) {
                     val w = size.width
                     val h = size.height
@@ -335,7 +406,7 @@ fun ScannerIllustration() {
                     val widths = listOf(0.04f, 0.06f, 0.03f, 0.08f, 0.03f, 0.06f, 0.08f, 0.03f, 0.05f, 0.04f)
                     for (i in offsets.indices) {
                         drawRoundRect(
-                            color = Color(0xFF475569),
+                            color = Color(0xFF94A3B8),
                             topLeft = Offset(offsets[i] * w, 0f),
                             size = Size(widths[i] * w, h),
                             cornerRadius = CornerRadius(2f, 2f)
@@ -343,31 +414,28 @@ fun ScannerIllustration() {
                     }
                 }
 
-                // Product footer text mock
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.5f)
-                        .height(10.dp)
-                        .background(Color(0xFFCBD5E1), RoundedCornerShape(3.dp))
+                        .height(8.dp)
+                        .background(Color(0xFF334155), RoundedCornerShape(3.dp))
                 )
             }
         }
 
-        // 3. Hovering Scanner Viewfinder Screen (Glassmorphic look)
+        // 3. Matte Scanner Viewfinder Frame
         Box(
             modifier = Modifier
-                .size(140.dp, 190.dp)
-                .offset(x = 15.dp, y = floatY.dp)
+                .size(140.dp, 186.dp)
+                .offset(x = 14.dp, y = floatY.dp)
                 .background(
-                    color = Color.White.copy(alpha = 0.4f),
-                    shape = RoundedCornerShape(16.dp)
+                    color = Color(0xE60B171F),
+                    shape = RoundedCornerShape(14.dp)
                 )
                 .border(
-                    width = 2.dp,
-                    brush = Brush.linearGradient(
-                        colors = listOf(EmeraldPrimary, EmeraldPrimary.copy(alpha = 0.2f))
-                    ),
-                    shape = RoundedCornerShape(16.dp)
+                    width = 1.dp,
+                    color = EmeraldPrimary.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp)
                 )
                 .padding(12.dp)
         ) {
@@ -594,51 +662,51 @@ fun AiIllustration() {
             }
         }
 
-        // 2. Floating Pill 1: "Lecithin: Safe"
+        // 2. Dark Matte Tag 1: "Lecithin: Safe"
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = 10.dp, y = (40.dp.value + pill1Y).dp)
-                .background(Color.White, RoundedCornerShape(12.dp))
-                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                .offset(x = 6.dp, y = (38.dp.value + pill1Y).dp)
+                .background(Color(0xFF101D26), RoundedCornerShape(50))
+                .border(1.dp, EmeraldPrimary.copy(alpha = 0.35f), RoundedCornerShape(50))
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(6.dp).background(Color(0xFF22C55E), CircleShape))
+                Box(modifier = Modifier.size(6.dp).background(EmeraldPrimary, CircleShape))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Lecithin: Safe", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E293B))
+                Text("Lecithin: Safe", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimaryDark)
             }
         }
 
-        // 3. Floating Pill 2: "E471: Doubtful"
+        // 3. Dark Matte Tag 2: "E471: Doubtful"
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .offset(x = (-10).dp, y = (20.dp.value + pill2Y).dp)
-                .background(Color.White, RoundedCornerShape(12.dp))
-                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                .offset(x = (-6).dp, y = (18.dp.value + pill2Y).dp)
+                .background(Color(0xFF101D26), RoundedCornerShape(50))
+                .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(50))
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(6.dp).background(GoldAccent, CircleShape))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("E471: Doubtful", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E293B))
+                Text("E471: Doubtful", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimaryDark)
             }
         }
 
-        // 4. Floating Pill 3: "Gelatin: Pork"
+        // 4. Dark Matte Tag 3: "Gelatin: Haram"
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .offset(x = 20.dp, y = ((-30).dp.value + pill3Y).dp)
-                .background(Color.White, RoundedCornerShape(12.dp))
-                .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(12.dp))
+                .offset(x = 16.dp, y = ((-28).dp.value + pill3Y).dp)
+                .background(Color(0xFF101D26), RoundedCornerShape(50))
+                .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f), RoundedCornerShape(50))
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(modifier = Modifier.size(6.dp).background(Color(0xFFEF4444), CircleShape))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Gelatin: Haram", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1E293B))
+                Text("Gelatin: Haram", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimaryDark)
             }
         }
     }
@@ -677,70 +745,82 @@ fun DirectoryIllustration() {
                 )
         )
 
-        // 1. Stacked Rulings cards representing major Islamic Shariah standards (The base)
+        // 1. Stacked Dark Matte Rulings Card
         Box(
             modifier = Modifier
-                .size(150.dp, 130.dp)
-                .offset(x = (-10).dp, y = 15.dp)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFFF1F5F9), Color(0xFFE2E8F0))
-                    ),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(12.dp))
+                .size(152.dp, 128.dp)
+                .offset(x = (-10).dp, y = 14.dp)
+                .background(Color(0xFF0E1A22), RoundedCornerShape(12.dp))
+                .border(1.dp, MatteBorderSubtle, RoundedCornerShape(12.dp))
                 .padding(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Shariah Rules", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF475569))
+                Text("Shariah Rules", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextSecondaryDark)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(modifier = Modifier.background(EmeraldPrimary.copy(alpha = 0.15f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-                        Text("Quran", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                    Box(
+                        modifier = Modifier
+                            .background(EmeraldPrimary.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                            .border(1.dp, EmeraldPrimary.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Text("Quran", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
                     }
-                    Box(modifier = Modifier.background(GoldAccent.copy(alpha = 0.15f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 3.dp)) {
-                        Text("Sunnah", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = GoldAccent)
+                    Box(
+                        modifier = Modifier
+                            .background(GoldAccent.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                            .border(1.dp, GoldAccent.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Text("Sunnah", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = com.example.ui.theme.GoldLight)
                     }
                 }
             }
         }
 
-        // 2. Beautiful foreground Search Detail Card (Floating actively)
+        // 2. Foreground Matte Detail Card
         Box(
             modifier = Modifier
-                .size(160.dp, 120.dp)
-                .offset(x = 15.dp, y = floatOffsetDp.dp)
-                .background(Color.White, RoundedCornerShape(16.dp))
-                .border(1.dp, EmeraldPrimary.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                .size(162.dp, 120.dp)
+                .offset(x = 14.dp, y = floatOffsetDp.dp)
+                .background(Color(0xFF13222C), RoundedCornerShape(14.dp))
+                .border(1.dp, EmeraldPrimary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                 .padding(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
-                // Search Mock Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF8FAFC), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .background(Color(0xFF0B161D), RoundedCornerShape(8.dp))
+                        .border(1.dp, MatteBorderSubtle, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("🔍  E120", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF334155))
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("E120", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextPrimaryDark)
                 }
 
-                // Detail Result Mock
                 Column {
-                    Text("Carmine (E120)", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF1E293B))
+                    Text("Carmine (E120)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextPrimaryDark)
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Ruling:", fontSize = 10.sp, color = Color(0xFF64748B))
+                        Text("Ruling:", fontSize = 10.sp, color = TextSecondaryDark)
                         Box(
                             modifier = Modifier
-                                .background(Color(0xFFFEE2E2), RoundedCornerShape(4.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .background(Color(0xFF2D1215), RoundedCornerShape(50))
+                                .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f), RoundedCornerShape(50))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
-                            Text("Haram", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
+                            Text("Haram", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFCA5A5))
                         }
                     }
                 }
@@ -748,6 +828,4 @@ fun DirectoryIllustration() {
         }
     }
 }
-
-private val SurfaceCardLightGradient = Color(0xFFF1F5F9)
 

@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Halal Scan</string>
+    <string name="support_email">rashidhalimur47@gmail.com</string>
+    <!-- Google AdMob Production Application ID -->
+    <string name="admob_app_id">ca-app-pub-6235087496539411~4616450705</string>
+    <!-- Google AdMob Production Rewarded Ad Unit ID -->
+    <string name="admob_rewarded_ad_unit_id">ca-app-pub-6235087496539411/7045176999</string>
 </resources>

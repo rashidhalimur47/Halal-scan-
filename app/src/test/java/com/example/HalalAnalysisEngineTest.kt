@@ -81,4 +81,84 @@ class HalalAnalysisEngineTest {
         assertTrue(result.smartAlternativeItems.any { it.originalIngredient.contains("Gelatin", ignoreCase = true) })
         assertTrue(result.smartAlternativeItems.any { it.originalIngredient.contains("Carmine", ignoreCase = true) })
     }
+
+    @Test
+    fun testAllergenFlagging_TreeNutsKeyAligned() {
+        val userProfile = UserProfile(avoidTreeNuts = true)
+        val text = "Ingredients: Sugar, Palm oil, Hazelnuts (13%), Cocoa."
+        val result = engine.analyze(rawText = text, userProfile = userProfile)
+
+        assertTrue(result.allergenAlerts.contains("Tree Nuts"))
+    }
+
+    @Test
+    fun testSodaWildcardRemoved_VodkaSodaIsHaram() {
+        val text = "Ingredients: Vodka soda, caramel color, natural flavor."
+        val result = engine.analyze(rawText = text)
+
+        assertEquals(IngredientStatus.HARAM, result.overallStatus)
+    }
+
+    @Test
+    fun testClauseQualification_NeighborPalmDoesNotClearGelatin() {
+        val text = "Ingredients: Palm oil, gelatin, not suitable for vegan, sugar."
+        val result = engine.analyze(rawText = text)
+
+        assertEquals(IngredientStatus.MASHBUH, result.overallStatus)
+    }
+
+    @Test
+    fun testOcrNormalization_DoesNotConvertZeroDigitWords() {
+        val text = "Ingredients: Water, E-ZOO extract, E-SOI protein, sugar."
+        val normalized = FuzzyStringMatcher.normalizeOcrText(text)
+        assertTrue(normalized.contains("E-ZOO"))
+        assertTrue(normalized.contains("E-SOI"))
+    }
+
+    @Test
+    fun testOpenFoodFactsLabelParsing_RejectsNotHalalAndSubstrings() {
+        val nonHalalMatch = com.example.data.remote.BarcodeWaterfallService.parseOpenFoodFactsLabels(
+            labels = "Not-Halal, Muirfield",
+            labelsTags = listOf("en:not-halal", "en:non-halal")
+        )
+        assertEquals(false, nonHalalMatch.isCertifiedHalal)
+
+        val validHalalMatch = com.example.data.remote.BarcodeWaterfallService.parseOpenFoodFactsLabels(
+            labels = "JAKIM Halal Certified",
+            labelsTags = listOf("en:halal", "en:jakim")
+        )
+        assertEquals(true, validHalalMatch.isCertifiedHalal)
+    }
+
+    @Test
+    fun testAiVerdictMerge_NeverDefaultsUnknownToHalalAndNeverDowngradesHaram() {
+        assertEquals(
+            IngredientStatus.UNKNOWN,
+            com.example.data.repository.HalalRepository.resolveAiProductVerdict(
+                aiStatusRaw = "UNKNOWN",
+                localStatus = IngredientStatus.UNKNOWN
+            )
+        )
+        assertEquals(
+            IngredientStatus.UNKNOWN,
+            com.example.data.repository.HalalRepository.resolveAiProductVerdict(
+                aiStatusRaw = "",
+                localStatus = IngredientStatus.HALAL
+            )
+        )
+        assertEquals(
+            IngredientStatus.HARAM,
+            com.example.data.repository.HalalRepository.resolveAiProductVerdict(
+                aiStatusRaw = "HALAL",
+                localStatus = IngredientStatus.HARAM
+            )
+        )
+        assertEquals(
+            IngredientStatus.MASHBUH,
+            com.example.data.repository.HalalRepository.resolveAiProductVerdict(
+                aiStatusRaw = "HALAL",
+                localStatus = IngredientStatus.MASHBUH
+            )
+        )
+    }
 }
